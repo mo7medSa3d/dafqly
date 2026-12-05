@@ -32,6 +32,9 @@ test("axe: 0 violations on landing, login, dashboard, invoices", async ({ page }
       await page.goto(url);
     }
     await expect(page.locator(ready).first()).toBeVisible();
+    // TaglineReveal starts words dimmed and brightens them after hydration;
+    // axe must see the final, readable colors.
+    if (name === "landing") await expect(page.locator('[class*="opacity-25"]')).toHaveCount(0);
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations, `${name}: ${JSON.stringify(results.violations, null, 2)}`).toEqual([]);
   }
