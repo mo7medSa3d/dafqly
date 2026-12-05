@@ -818,7 +818,7 @@ export function DafqlyLanding({ locale: propLocale }: { locale?: string }) {
                     })}
                   </div>
 
-                  <div className="mt-4 overflow-x-auto">
+                  <div className="mt-4 overflow-x-auto" role="region" aria-label={c.nav.features} tabIndex={0}>
                     <table className="w-full min-w-[520px] border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-border text-start text-xs font-medium text-muted-foreground">
