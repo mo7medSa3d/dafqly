@@ -54,7 +54,7 @@ const ts = (daysFromNow: number, hour = 10) => {
 const paymentIso = (daysFromNow: number) => {
   const n = -daysFromNow;
   if (n > 10) return iso(daysFromNow);
-  const day = Math.max(1, Math.min(today.getUTCDate(), n + 1));
+  const day = Math.max(1, today.getUTCDate() - n);
   return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), day)).toISOString().slice(0, 10);
 };
 
