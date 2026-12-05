@@ -562,7 +562,7 @@ function TaglineReveal({ text, reducedMotion }: { text: string; reducedMotion: b
               <span
                 key={`${word}-${idx}`}
                 className={`inline-block transition-[opacity,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  active ? "text-foreground opacity-100" : "text-foreground opacity-25"
+                  active ? "text-foreground opacity-100" : "text-foreground opacity-70"
                 }`}
               >
                 {word}
