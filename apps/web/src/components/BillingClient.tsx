@@ -279,7 +279,7 @@ export function BillingClient({
           <Crown size={15} aria-hidden />
           <span>{isAr ? "الباقات والاشتراكات 2026" : "Plans & Billing 2026"}</span>
         </span>
-        <h1 className="text-3xl font-black text-text sm:text-4xl">
+        <h1 className="text-3xl font-bold text-text sm:text-4xl">
           {isAr ? "اختر الخطة المناسبة لحجم معاملاتك" : "Choose the Plan Built for Your Scale"}
         </h1>
         <p className="max-w-2xl text-sm text-text-muted sm:text-base">
@@ -359,7 +359,7 @@ export function BillingClient({
           return (
             <div
               key={tier.key}
-              className={`relative flex flex-col justify-between rounded-xl p-6 sm:p-7 transition-all duration-300 ${
+              className={`relative flex flex-col justify-between rounded-xl p-6 sm:p-7 transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-300 ${
                 tier.highlighted
                   ? "bg-surface ring-2 ring-primary"
                   : "bg-surface"
@@ -368,7 +368,7 @@ export function BillingClient({
               {/* Most Popular Floating Badge */}
               {tier.badge && (
                 <div className="absolute -top-3.5 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
-                  <span className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1 text-xs font-black text-primary-foreground">
+                  <span className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1 text-xs font-bold text-primary-foreground">
                     <Sparkle size={13} aria-hidden />
                     <span>{tier.badge}</span>
                   </span>
@@ -390,7 +390,7 @@ export function BillingClient({
                 </div>
 
                 <div>
-                  <h3 className="text-xl font-black text-text">{isAr ? tier.titleAr : tier.titleEn}</h3>
+                  <h3 className="text-xl font-bold text-text">{isAr ? tier.titleAr : tier.titleEn}</h3>
                   <p className="mt-1 text-xs text-text-muted leading-relaxed">
                     {isAr ? tier.subtitleAr : tier.subtitleEn}
                   </p>
@@ -402,13 +402,13 @@ export function BillingClient({
                 <div className="my-2 rounded-xl bg-surface-muted/40 p-4">
                   {rawPrice === 0 ? (
                     <div className="flex items-baseline gap-1.5">
-                      <span className="text-3xl sm:text-4xl font-black text-text" dir="ltr">
+                      <span className="text-3xl sm:text-4xl font-bold text-text" dir="ltr">
                         {isAr ? "مجاناً" : "Free"}
                       </span>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-1">
-                      <span className="text-2xl font-black text-text">
+                      <span className="text-2xl font-bold text-text">
                         {isAr ? "السعر يُحدد قريباً" : "Pricing coming soon"}
                       </span>
                       <span className="text-[11px] font-medium text-text-muted">

@@ -261,6 +261,29 @@ describe("workbook reading (F2 edge: merged cells)", () => {
     expect(rows.every((r) => r.status === "valid")).toBe(true);
     expect(rows[4999]?.rowNumber).toBe(5001);
   });
+  it("scales numeric and string amounts using ISO 4217 exponents for KWD (3) and JPY (0)", () => {
+    const kwdGrid: Grid = [
+      ["Name", "Phone", "Amount"],
+      ["Kuwait Co", "01001234567", 12.345],
+      ["Kuwait Str", "01001234568", "45.500 د.ك"],
+      ["Kuwait Bad", "01001234569", 1.2345],
+    ];
+    const kwdRows = parseImportGrid(kwdGrid, { name: 0, phone: 1, amount: 2 }, 0, "KWD");
+    expect(kwdRows[0]?.data?.amountMinor).toBe("12345");
+    expect(kwdRows[1]?.data?.amountMinor).toBe("45500");
+    expect(kwdRows[2]?.status).toBe("invalid");
+
+    const jpyGrid: Grid = [
+      ["Name", "Phone", "Amount"],
+      ["Tokyo Co", "01002234567", 5000],
+      ["Tokyo Str", "01002234568", "¥12,500"],
+      ["Tokyo Bad", "01002234569", 500.5],
+    ];
+    const jpyRows = parseImportGrid(jpyGrid, { name: 0, phone: 1, amount: 2 }, 0, "JPY");
+    expect(jpyRows[0]?.data?.amountMinor).toBe("5000");
+    expect(jpyRows[1]?.data?.amountMinor).toBe("12500");
+    expect(jpyRows[2]?.status).toBe("invalid");
+  });
 });
 
 function buildSyntheticZip(entries: { name: string; data: Buffer; compress?: boolean }[]): Uint8Array {

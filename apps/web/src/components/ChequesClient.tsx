@@ -357,7 +357,7 @@ export function ChequesClient() {
       <aside className="flex min-w-0 flex-col gap-6 lg:col-span-4">
         <Panel title={t("registerTitle")} icon={Checks}>
           <form onSubmit={onRegister} className="flex flex-col gap-4">
-            <label aria-busy={busyKey === "photo"} className={cn("flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-border/80 bg-surface-muted/40 px-4 py-5 text-center transition-all hover:border-primary/60 hover:bg-surface-muted/70 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2", busy && "cursor-not-allowed opacity-70")}>
+            <label aria-busy={busyKey === "photo"} className={cn("flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-border/80 bg-surface-muted/40 px-4 py-5 text-center transition-[background-color,border-color,color,box-shadow,transform,opacity] hover:border-primary/60 hover:bg-surface-muted/70 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2", busy && "cursor-not-allowed opacity-70")}>
               <Camera size={26} aria-hidden className="text-status-paid-fg dark:text-status-paid-fg" />
               <span className="font-bold text-sm">{t("photoTitle")}</span>
               <span className="text-xs text-text-muted">{t("photoHint")}</span>

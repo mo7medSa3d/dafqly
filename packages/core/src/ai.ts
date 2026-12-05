@@ -966,8 +966,15 @@ export function generateSmartNotification(input: GenerateSmartNotificationInput)
   const safeBusinessName = sanitizePromptData(input.tenantBusinessName);
   const debtorDisplayName = safeDebtorName || (isEn ? "Valued Customer" : "عزيزي العميل");
   const businessDisplayName = safeBusinessName || (isEn ? "DAFQLY" : "دافقلي");
-  const currencyCode = input.currency && /^[A-Za-z]{3}$/.test(input.currency.trim())
-    ? normalizeCurrencyCode(input.currency.trim())
+  const symbolToCode: Record<string, string> = {
+    "ج.م": "EGP", "جنيه": "EGP", "ر.س": "SAR", "ريال": "SAR",
+    "$": "USD", "د.إ": "AED", "درهم": "AED", "€": "EUR",
+    "د.ك": "KWD", "دينار": "KWD", "¥": "JPY",
+  };
+  const rawCur = (input.currency ?? "").trim();
+  const mappedCur = symbolToCode[rawCur] ?? rawCur;
+  const currencyCode = mappedCur && /^[A-Za-z]{3}$/.test(mappedCur)
+    ? normalizeCurrencyCode(mappedCur)
     : "EGP";
   const currency = isEn ? currencyCode : getCurrencySymbol(currencyCode, "ar");
   const amountMajor = formatCurrencyMinor(amountMinor, currencyCode);

@@ -833,7 +833,7 @@ export function AiCopilotDrawer({
       aria-modal="false"
       aria-labelledby="ai-copilot-drawer-title"
       data-testid="ai-copilot-drawer"
-      className={`fixed end-4 z-50 flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-all duration-200 sm:end-5 ${
+      className={`fixed end-4 z-50 flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-200 sm:end-5 ${
         isExpanded
           ? "bottom-20 h-[min(84dvh,760px)] w-[min(94vw,760px)]"
           : "bottom-20 h-[min(76dvh,590px)] w-[min(92vw,430px)]"
@@ -1779,7 +1779,7 @@ export function AiCopilotDrawer({
                   if (!question.trim() || asking) return;
                   void runCopilotIntent("custom_question", question.trim());
                 }}
-                className="flex items-center gap-2 rounded-2xl border border-border bg-background p-1.5 shadow-xs transition-all duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20"
+                className="flex items-center gap-2 rounded-2xl border border-border bg-background p-1.5 shadow-xs transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20"
               >
                 <input
                   ref={questionInputRef}

@@ -88,12 +88,10 @@ export function SettingsClient({ locale }: { locale: string }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   /** H5: sign out everywhere — revokes every session, including this one. */
   async function onRevokeAllSessions() {
-    if (!window.confirm(isAr
-      ? "سيتم تسجيل خروجك من كل الأجهزة والجلسات، بما فيها هذه الجلسة. متابعة؟"
-      : "This signs you out on every device and session, including this one. Continue?")) return;
     setRevoking(true);
     try {
       await trpc.auth.revokeAllSessions.mutate();
@@ -610,18 +608,47 @@ export function SettingsClient({ locale }: { locale: string }) {
             icon={ShieldCheck}
             testId="sessions-panel"
           >
-            <button
-              type="button"
-              data-testid="revoke-all-sessions"
-              disabled={revoking}
-              onClick={() => void onRevokeAllSessions()}
-              className={cn(buttonVariants({ variant: "dangerSoft", size: "default" }), "border-danger/40 text-danger")}
-            >
-              <ShieldCheck size={18} />
-              <span>{revoking
-                ? (isAr ? "جارٍ إنهاء الجلسات..." : "Ending sessions...")
-                : (isAr ? "تسجيل الخروج من كل الأجهزة" : "Sign out everywhere")}</span>
-            </button>
+            {confirmRevoke ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-danger-bg/40 p-3">
+                <p className="text-xs font-semibold text-danger">
+                  {isAr
+                    ? "سيتم تسجيل خروجك من كل الأجهزة والجلسات، بما فيها هذه الجلسة."
+                    : "This signs you out on every device and session, including this one."}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="revoke-all-sessions-confirm"
+                    disabled={revoking}
+                    onClick={() => void onRevokeAllSessions()}
+                    className={cn(buttonVariants({ variant: "destructive", size: "sm" }))}
+                  >
+                    {revoking
+                      ? (isAr ? "جارٍ إنهاء الجلسات..." : "Ending sessions...")
+                      : (isAr ? "تأكيد تسجيل الخروج" : "Confirm sign out")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={revoking}
+                    onClick={() => setConfirmRevoke(false)}
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                  >
+                    {isAr ? "إلغاء" : "Cancel"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="revoke-all-sessions"
+                disabled={revoking}
+                onClick={() => setConfirmRevoke(true)}
+                className={cn(buttonVariants({ variant: "dangerSoft", size: "default" }), "border-danger/40 text-danger")}
+              >
+                <ShieldCheck size={18} />
+                <span>{isAr ? "تسجيل الخروج من كل الأجهزة" : "Sign out everywhere"}</span>
+              </button>
+            )}
           </Panel>
         </div>
         {/* F-16: the AuditTrail component existed but was never mounted

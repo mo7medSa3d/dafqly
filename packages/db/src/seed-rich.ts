@@ -49,6 +49,14 @@ const ts = (daysFromNow: number, hour = 10) => {
   d.setUTCHours(hour, 15, 0, 0);
   return d;
 };
+// Recent payments (<=10 days ago) stay in the current month so the
+// "collected this month" KPI is stable no matter when the seed runs.
+const paymentIso = (daysFromNow: number) => {
+  const n = -daysFromNow;
+  if (n > 10) return iso(daysFromNow);
+  const day = Math.max(1, Math.min(today.getUTCDate(), n + 1));
+  return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), day)).toISOString().slice(0, 10);
+};
 
 try {
   await db.transaction(async (tx) => {
@@ -203,7 +211,7 @@ try {
       await tx.insert(payments).values({
         id: idv, tenantId, debtorId: d[p.debtor]!, invoiceId: inv(p.invoice),
         amountMinor: p.amount, currency: "EGP", idempotencyKey: `rich-pay-${i + 1}`,
-        method: p.method, receivedOn: iso(p.received), status: p.status, source: "manual",
+        method: p.method, receivedOn: paymentIso(p.received), status: p.status, source: "manual",
         gatewayTransactionId: p.gwTxn ?? null,
         reversalOf: p.reversalOf ? payId.get(p.reversalOf)! : null,
       });

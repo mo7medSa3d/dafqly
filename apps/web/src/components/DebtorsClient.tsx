@@ -261,7 +261,7 @@ export function DebtorsClient({ businessName }: { businessName?: string }) {
             <span className="text-xs font-semibold">{isAr ? "إجمالي المستحق" : "Total Outstanding"}</span>
             <CurrencyCircleDollar size={18} className="text-primary" />
           </div>
-          <span className="tnum tabular-nums text-xl font-black text-text" dir="ltr">
+          <span className="tnum tabular-nums text-xl font-bold text-text" dir="ltr">
             {formatAmountOnly(totalOutstandingMinor)} <span className="text-xs font-bold text-text-muted">{currencySymbol}</span>
           </span>
           <span className="tabular-nums text-[11px] text-text-muted">
@@ -274,7 +274,7 @@ export function DebtorsClient({ businessName }: { businessName?: string }) {
             <span className="text-xs font-semibold">{isAr ? "مسددين بالكامل" : "Fully Settled"}</span>
             <CheckCircle size={18} className="text-status-paid-fg" />
           </div>
-          <span className="tnum tabular-nums text-xl font-black text-status-paid-fg dark:text-status-paid-fg" dir="ltr">
+          <span className="tnum tabular-nums text-xl font-bold text-status-paid-fg dark:text-status-paid-fg" dir="ltr">
             {settledCount}
           </span>
           <span className="text-[11px] text-text-muted">
@@ -287,7 +287,7 @@ export function DebtorsClient({ businessName }: { businessName?: string }) {
             <span className="text-xs font-semibold">{isAr ? "إجمالي العملاء" : "Total Customers"}</span>
             <Users size={18} className="text-primary" />
           </div>
-          <span className="tnum tabular-nums text-xl font-black text-text" dir="ltr">
+          <span className="tnum tabular-nums text-xl font-bold text-text" dir="ltr">
             {totalCount ?? items.length}
           </span>
           <span className="text-[11px] text-text-muted">
@@ -314,7 +314,7 @@ export function DebtorsClient({ businessName }: { businessName?: string }) {
             <span className="text-xs font-semibold">{isAr ? "تذكيرات متوقفة" : "Paused Reminders"}</span>
             <BellSlash size={18} className="text-status-due-fg" />
           </div>
-          <span className="tnum tabular-nums text-xl font-black text-status-due-fg dark:text-status-due-fg" dir="ltr">
+          <span className="tnum tabular-nums text-xl font-bold text-status-due-fg dark:text-status-due-fg" dir="ltr">
             {optedOutCount}
           </span>
           <span className="text-[11px] text-text-muted">

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
+const futureIso = (days = 7) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 import { eq } from "drizzle-orm";
 import { ownerDb, appDb } from "./db";
 import { user as userTable, tenants } from "@tahseel/db/schema";
@@ -142,7 +143,7 @@ d("Prompt 03 journeys (service + HTTP layers)", () => {
 
     // Merchant-created promises start accepted (the merchant is the reviewer).
     const promise = await createMerchantPromise(app(), tenantId, user.id, {
-      debtorId: debtor.id, invoiceId: invoice.id, amountMinor: "10000", promisedOn: "2026-11-20",
+      debtorId: debtor.id, invoiceId: invoice.id, amountMinor: "10000", promisedOn: futureIso(),
     });
     expect(promise.status).toBe("accepted");
     // Wire shape: tRPC serializes with plain JSON, so a bigint amountMinor
@@ -213,7 +214,7 @@ d("Prompt 03 journeys (service + HTTP layers)", () => {
     const invoice2 = await createInvoice(app(), tenantId, user.id, { debtorId: debtor.id, amount: "30.00", currency: "EGP", issuedOn: "2026-11-01", dueOn: "2026-11-20" });
     const promiseRes = await promisePost(new Request("http://localhost/api/public/statement/x/promise", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ invoiceId: invoice2.id, amountMinor: "1000", promisedOn: "2026-11-25" }),
+      body: JSON.stringify({ invoiceId: invoice2.id, amountMinor: "1000", promisedOn: futureIso() }),
     }), params);
     expect(promiseRes.status).toBe(201);
     const promises = await listPromisesToPay(app(), tenantId);

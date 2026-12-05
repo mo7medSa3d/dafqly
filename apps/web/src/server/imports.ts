@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
-  AppError, resolveDueOn,
+  AppError, normalizeCurrencyCode, resolveDueOn,
 } from "@tahseel/core";
 import {
   decodeCsvBuffer, dedupeImportRows, detectHeaderRow, parseCsvText, parseImportGrid,
@@ -79,13 +79,17 @@ async function persistRows(tx: Db, tenantId: string, jobId: string, rows: readon
 }
 
 async function parseAndStore(tx: Db, tenantId: string, jobId: string, grid: Grid, mapping: ColumnMapping, headerRow: number) {
-  const existing = await tx.select({ id: debtors.id, phoneE164: debtors.phoneE164 })
-    .from(debtors)
-    .where(and(eq(debtors.tenantId, tenantId), isNull(debtors.deletedAt)));
+  const [[tenant], existing] = await Promise.all([
+    tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)),
+    tx.select({ id: debtors.id, phoneE164: debtors.phoneE164 })
+      .from(debtors)
+      .where(and(eq(debtors.tenantId, tenantId), isNull(debtors.deletedAt))),
+  ]);
+  const currency = normalizeCurrencyCode(tenant?.settings?.currency);
   const byPhone = new Map(existing.map((d) => [d.phoneE164, d.id]));
   let rows: ParsedImportRow[];
   try {
-    rows = dedupeImportRows(parseImportGrid(grid, mapping, headerRow), byPhone);
+    rows = dedupeImportRows(parseImportGrid(grid, mapping, headerRow, currency), byPhone);
   } catch (err) {
     throw new AppError("INVALID_MAPPING", err instanceof Error ? err.message : "Invalid column mapping", 400);
   }

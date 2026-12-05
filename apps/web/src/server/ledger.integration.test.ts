@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
+const futureIso = (days = 7) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 import { eq } from "drizzle-orm";
 import { ownerDb, appDb } from "./db";
 import { user as userTable, tenants, auditLog, invoices } from "@tahseel/db/schema";
@@ -106,7 +107,7 @@ d("F1 debtors, invoices, payments (service layer)", () => {
       debtorId: debtor.id, amount: "100.00", issuedOn: "2026-11-01", dueOn: "2026-12-01",
     });
     const promise = await createMerchantPromise(app(), tenantId, user.id, {
-      debtorId: debtor.id, invoiceId: invoice.id, amountMinor: "2500", promisedOn: "2026-12-01",
+      debtorId: debtor.id, invoiceId: invoice.id, amountMinor: "2500", promisedOn: futureIso(),
     });
     expect(promise.status).toBe("accepted");
     await recordPayment(app(), tenantId, user.id, {

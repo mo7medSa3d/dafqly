@@ -33,6 +33,8 @@ const CLASSIFICATION: Record<string, RouteClass> = {
   "[locale]/[...rest]/page.tsx": "public", // 404 catch-all for unknown localized paths
   "[locale]/login/page.tsx": "public", // sign-in form (redirects away when signed in)
   "[locale]/signup/page.tsx": "public", // sign-up form (rate-limited by the auth limiter)
+  "[locale]/privacy/page.tsx": "public", // public legal page
+  "[locale]/terms/page.tsx": "public", // public legal page
   // Everything else requires a session:
   "api/trpc/[trpc]/route.ts": "session", // procedures enforce auth individually (proven below)
   "api/ai/copilot/stream/route.ts": "session", // signed-in SSE Copilot endpoint
@@ -72,7 +74,7 @@ describe("route auth allowlist (§9, M6)", () => {
 
   it("the public allowlist is exactly the documented set", () => {
     const publics = Object.entries(CLASSIFICATION).filter(([, v]) => v === "public").map(([k]) => k);
-    expect(publics).toHaveLength(14);
+    expect(publics).toHaveLength(16);
   });
 
   it("every tRPC procedure except `health` rejects unauthenticated calls", async () => {

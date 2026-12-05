@@ -42,8 +42,6 @@ function smoothPath(pts: [number, number][]): string {
   return d;
 }
 
-/* ------------------------------------------------------------------ SparkCard */
-
 export function MosaicSparkCard({
   title,
   subtitle,
@@ -74,6 +72,7 @@ export function MosaicSparkCard({
   extra?: ReactNode;
 }) {
   const uid = useId().replace(/:/g, "");
+  const { formatAmountOnly } = useCurrency();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const pts = series.length >= 2 ? series : [0, ...series, 0];
   const allZero = pts.every((v) => v === 0);
@@ -127,7 +126,7 @@ export function MosaicSparkCard({
             </span>
             {hoverIdx !== null && pts[hoverIdx] !== undefined ? (
               <span className="tnum tabular-nums font-bold text-foreground" dir="ltr">
-                {(pts[hoverIdx]! / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatAmountOnly(Math.round(pts[hoverIdx]!))}
               </span>
             ) : ratioBar ? (
               <span className="tnum tabular-nums font-bold text-foreground" dir="ltr">{Math.round(Math.max(0, Math.min(100, ratioBar.pct)))}%</span>
@@ -167,8 +166,6 @@ export function MosaicSparkCard({
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ ForecastArea */
 
 export interface ForecastPoint {
   weekStart: string;
@@ -226,7 +223,6 @@ export function ForecastArea({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Mosaic-style summary bar + chart type switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-5">
           <div>
@@ -415,8 +411,6 @@ export function ForecastArea({
   );
 }
 
-/* ------------------------------------------------------------------ AgingDonut */
-
 export interface DonutItem {
   key: string;
   label: string;
@@ -513,8 +507,6 @@ export function AgingDonut({ buckets }: { buckets: DonutItem[] }) {
   );
 }
 
-/* ------------------------------------------------------------------ Gauge */
-
 export function Gauge({ value, label, caption }: { value: number; label: string; caption?: string }) {
   const safe = Number.isFinite(value) ? value : 0;
   const pct = Math.max(0, Math.min(100, safe));
@@ -545,8 +537,6 @@ export function Gauge({ value, label, caption }: { value: number; label: string;
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ RankedBars */
 
 export interface RankedItem {
   id: string;

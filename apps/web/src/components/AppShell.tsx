@@ -236,11 +236,16 @@ export function AppShell({
 
   const [activeTabParam, setActiveTabParam] = useState<string | null>(null);
   useEffect(() => {
-    try {
-      setActiveTabParam(new URLSearchParams(window.location.search).get("tab"));
-    } catch {
-      setActiveTabParam(null);
-    }
+    const syncTab = () => {
+      try {
+        setActiveTabParam(new URLSearchParams(window.location.search).get("tab"));
+      } catch {
+        setActiveTabParam(null);
+      }
+    };
+    syncTab();
+    window.addEventListener("popstate", syncTab);
+    return () => window.removeEventListener("popstate", syncTab);
   }, [pathname]);
 
   const itemLabel = (item: (typeof ITEMS)[number]) =>
@@ -356,7 +361,11 @@ export function AppShell({
                           key={href}
                           data-testid={testid}
                           href={`/${locale}/${href}`}
-                          onClick={() => setMobileOpen(false)}
+                          onClick={() => {
+                            setMobileOpen(false);
+                            const [, q] = href.split("?");
+                            setActiveTabParam(q ? new URLSearchParams(q).get("tab") : null);
+                          }}
                           aria-current={active ? "page" : undefined}
                           title={itemLabel(item)}
                           className={cn(
@@ -540,7 +549,7 @@ export function AppShell({
                     setCopilotConfig({ tab: "assistant", prompt: q });
                     setCopilotOpen(true);
                   }}
-                  className="flex items-center gap-1.5 rounded-xl border border-border bg-background p-1 transition-all duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20"
+                  className="flex items-center gap-1.5 rounded-xl border border-border bg-background p-1 transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20"
                 >
                   <input
                     type="text"
@@ -652,7 +661,7 @@ export function AppShell({
                   : `المساعد الذكي (${priorityCount} إجراءات)`
               }
               className={cn(
-                "group inline-flex h-11 items-center gap-2.5 rounded-full border px-3.5 text-xs font-bold shadow-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "group inline-flex h-11 items-center gap-2.5 rounded-full border px-3.5 text-xs font-bold shadow-lg transition-[background-color,border-color,color,box-shadow,transform,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 copilotOpen || aiMenuOpen
                   ? "border-border bg-card text-foreground ring-1 ring-border/50"
                   : "border-primary-foreground/20 bg-primary text-primary-foreground shadow-xl ring-1 ring-border/40 hover:bg-primary-hover",

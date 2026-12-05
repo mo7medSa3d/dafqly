@@ -430,7 +430,7 @@ export function CommandPalette({ isOpen, onClose, locale }: CommandPaletteProps)
       />
 
       {/* Palette Modal */}
-      <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-border bg-surface transition-all">
+      <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-border bg-surface transition-[background-color,border-color,color,box-shadow,transform,opacity]">
         {/* Search Input Bar */}
         <div className="flex items-center gap-3 border-b border-border/80 px-4 py-3 transition-colors focus-within:border-primary/60 sm:px-5">
           <MagnifyingGlass size={20} strokeWidth={2.5} className="shrink-0 text-primary" aria-hidden />

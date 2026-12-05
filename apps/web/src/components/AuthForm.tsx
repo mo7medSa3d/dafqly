@@ -47,6 +47,23 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    const trimmedEmail = email.trim();
+    const trimmedName = name.trim();
+    if (mode === "signup" && trimmedName.length < 2) {
+      setError(ar ? "يرجى إدخال الاسم الكامل (حرفان على الأقل)." : "Please enter your name (at least 2 characters).");
+      setShake((n) => n + 1);
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError(ar ? "يرجى إدخال بريد إلكتروني صحيح." : "Please enter a valid email address.");
+      setShake((n) => n + 1);
+      return;
+    }
+    if (password.length < 8) {
+      setError(ar ? "كلمة المرور يجب أن تكون 8 أحرف على الأقل." : "Password must be at least 8 characters.");
+      setShake((n) => n + 1);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -81,23 +98,16 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <LocaleToggle currentLocale={locale} className="rounded-full" />
       </div>
 
-      {/* Swiss-editorial monochrome poster aside */}
       <aside className="relative hidden flex-col justify-between overflow-hidden border-e border-border bg-primary p-12 text-primary-foreground lg:flex">
-        <div className="hero-glow absolute inset-0" aria-hidden />
-        <div className="grid-lines absolute inset-0" aria-hidden />
-        <svg className="pointer-events-none absolute -end-24 -top-24 size-[420px] opacity-15" viewBox="0 0 100 100" fill="none" aria-hidden>
-          <circle cx="50" cy="50" r="48" stroke="currentColor" strokeWidth="0.4" />
-          <circle cx="50" cy="50" r="32" stroke="currentColor" strokeWidth="0.4" strokeDasharray="1 3" />
-        </svg>
-
-        <div className="relative"><BrandLockup size="md" onDark showTagline locale={locale} /></div>
+        <div className="relative">
+          <Link href={`/${locale}`} aria-label={ar ? "العودة للرئيسية" : "Back to home"}>
+            <BrandLockup size="md" onDark showTagline locale={locale} />
+          </Link>
+        </div>
 
         <div className="relative flex flex-col gap-8">
           <div className="flex flex-col gap-3">
-            <span className="inline-flex w-fit items-center rounded-full border border-current/25 px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider">
-              {ar ? "مساحة العمل" : "WORKSPACE"}
-            </span>
-            <h2 className="text-[40px] font-extrabold leading-[1.15]">{ar ? BRAND.taglineAr : BRAND.tagline}</h2>
+            <h2 className="text-4xl font-semibold leading-tight text-balance">{ar ? BRAND.taglineAr : BRAND.tagline}</h2>
             <p className="max-w-md leading-8 opacity-80">{ar ? "إدارة ذكية للمستحقات وتدفق نقدي أسرع." : BRAND.supportingLine}</p>
           </div>
           <ul className="flex flex-col gap-3">
@@ -144,7 +154,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <p className="-mt-2 text-sm text-muted-foreground">{mode === "signup" ? (ar ? "ابدأ في دقيقة، من غير بطاقة." : "Get started in a minute.") : (ar ? "أهلاً بيك تاني، كمّل من حيث وقفت." : "Welcome back. Pick up where you left off.")}</p>
           </div>
 
-          <form key={shake} onSubmit={onSubmit} className={`panel-shadow flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-6 sm:p-7 ${shake ? "shake" : ""}`}>
+          <form key={shake} onSubmit={onSubmit} noValidate className={`panel-shadow flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-6 sm:p-7 ${shake ? "shake" : ""}`}>
             {mode === "signup" && (
               <label className={labelCls}>
                 <span>{t("name")}</span>

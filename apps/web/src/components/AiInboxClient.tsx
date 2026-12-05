@@ -503,7 +503,7 @@ export function AiInboxClient() {
                               href={waHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg bg-status-paid-bg px-2.5 py-1 text-xs font-bold text-status-paid-fg transition-all hover:opacity-90 active:scale-95"
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg bg-status-paid-bg px-2.5 py-1 text-xs font-bold text-status-paid-fg transition-[background-color,border-color,color,box-shadow,transform,opacity] hover:opacity-90 active:scale-95"
                             >
                               <ChatCircleDots size={14} />
                               <span>{t("chatWhatsapp")}</span>
@@ -555,7 +555,7 @@ export function AiInboxClient() {
               </select>
             </label>
 
-            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-border/80 bg-surface-muted/40 p-6 text-center transition-all hover:border-primary/60 hover:bg-surface-muted/70">
+            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-border/80 bg-surface-muted/40 p-6 text-center transition-[background-color,border-color,color,box-shadow,transform,opacity] hover:border-primary/60 hover:bg-surface-muted/70">
               <UploadSimple size={28} aria-hidden className="text-primary" />
               <span className="font-bold text-sm text-text">{t("receiptUploadTitle")}</span>
               <span className="text-xs text-text-muted">

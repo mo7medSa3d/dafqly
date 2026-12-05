@@ -19,7 +19,19 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(0);
   const [businessNameAr, setBusinessNameAr] = useState("");
   const [businessNameEn, setBusinessNameEn] = useState("");
-  const [timezone, setTimezone] = useState("UTC");
+  const [currency, setCurrency] = useState<"EGP" | "SAR" | "USD" | "AED" | "EUR" | "KWD" | "JPY">("EGP");
+  const [currencyTouched, setCurrencyTouched] = useState(false);
+  const [timezone, setTimezone] = useState("Africa/Cairo");
+
+  const defaultCurrencyForTimezone = (tz: string): "EGP" | "SAR" | "USD" | "AED" | "EUR" | "KWD" | "JPY" => {
+    if (tz === "Asia/Riyadh") return "SAR";
+    if (tz === "Asia/Dubai") return "AED";
+    if (tz === "Asia/Kuwait") return "KWD";
+    if (tz === "Asia/Tokyo") return "JPY";
+    if (tz.startsWith("Europe/Paris") || tz.startsWith("Europe/Berlin")) return "EUR";
+    if (tz.startsWith("America/")) return "USD";
+    return "EGP";
+  };
   const [quietStart, setQuietStart] = useState("21:00");
   const [quietEnd, setQuietEnd] = useState("09:00");
   const [fridayMorningSkip, setFridayMorningSkip] = useState(false);
@@ -28,7 +40,10 @@ export function OnboardingWizard() {
   useEffect(() => {
     try {
       const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (detectedTz) setTimezone(detectedTz);
+      if (detectedTz) {
+        setTimezone(detectedTz);
+        setCurrency(defaultCurrencyForTimezone(detectedTz));
+      }
     } catch { /* fallback to UTC */ }
     try {
       const cardRaw = window.localStorage.getItem("dafqly:workspace-card");
@@ -64,6 +79,7 @@ export function OnboardingWizard() {
       await trpc.tenant.create.mutate({
         businessNameAr: businessNameAr.trim(),
         businessNameEn: businessNameEn.trim() || undefined,
+        currency,
         timezone, quietStart, quietEnd, fridayMorningSkip, defaultTermsDays, tone,
         consent: true,
       });
@@ -113,8 +129,36 @@ export function OnboardingWizard() {
               <input data-testid="ob-name-ar" autoComplete="organization" className={inputCls} maxLength={120} value={businessNameAr} onChange={(e) => setBusinessNameAr(e.target.value)} required /></label>
             <label className={labelCls}><span>{t("businessNameEn")}</span>
               <input data-testid="ob-name-en" autoComplete="organization" className={`${inputCls} text-start`} dir="ltr" maxLength={120} value={businessNameEn} onChange={(e) => setBusinessNameEn(e.target.value)} /></label>
+            <label className={labelCls}><span>{locale === "ar" ? "العملة الافتراضية" : "Default currency"}</span>
+              <select
+                data-testid="ob-currency"
+                className={inputCls}
+                value={currency}
+                onChange={(e) => {
+                  setCurrencyTouched(true);
+                  setCurrency(e.target.value as "EGP" | "SAR" | "USD" | "AED" | "EUR" | "KWD" | "JPY");
+                }}
+              >
+                <option value="EGP">{locale === "ar" ? "جنيه مصري (EGP)" : "Egyptian Pound (EGP)"}</option>
+                <option value="SAR">{locale === "ar" ? "ريال سعودي (SAR)" : "Saudi Riyal (SAR)"}</option>
+                <option value="AED">{locale === "ar" ? "درهم إماراتي (AED)" : "UAE Dirham (AED)"}</option>
+                <option value="KWD">{locale === "ar" ? "دينار كويتي (KWD)" : "Kuwaiti Dinar (KWD)"}</option>
+                <option value="USD">{locale === "ar" ? "دولار أمريكي (USD)" : "US Dollar (USD)"}</option>
+                <option value="EUR">{locale === "ar" ? "يورو (EUR)" : "Euro (EUR)"}</option>
+                <option value="JPY">{locale === "ar" ? "ين ياباني (JPY)" : "Japanese Yen (JPY)"}</option>
+              </select>
+            </label>
             <label className={labelCls}><span>{t("timezone")}</span>
-              <select data-testid="ob-timezone" className={inputCls} value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+              <select
+                data-testid="ob-timezone"
+                className={inputCls}
+                value={timezone}
+                onChange={(e) => {
+                  const nextTz = e.target.value;
+                  setTimezone(nextTz);
+                  if (!currencyTouched) setCurrency(defaultCurrencyForTimezone(nextTz));
+                }}
+              >
                 {![
                   "Africa/Cairo", "Africa/Casablanca", "Africa/Johannesburg",
                   "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Istanbul",

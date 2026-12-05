@@ -1,7 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { normalizeDigits } from "./digits";
-import { parseEgp } from "./money";
+import { currencyMinorExponent, normalizeCurrencyCode, parseMoney, type SupportedCurrency } from "./money";
 import { normalizePhone } from "./phone";
 
 /**
@@ -312,7 +312,9 @@ function cellText(v: CellValue | undefined): string {
   return String(v).trim();
 }
 
-function parseRow(row: CellValue[], mapping: ColumnMapping, rowNumber: number): ParsedImportRow {
+const IMPORT_CURRENCY_STRIP_RE = /\b(?:EGP|SAR|USD|AED|EUR|KWD|JPY|L\.?E\.?)\b|جنيهات|جنيها|جنيه|ج\.م\.?|جم|ريال|ر\.س\.?|درهم|د\.إ\.?|دينار|د\.ك\.?|دولار|يورو|[$€¥]/gi;
+
+function parseRow(row: CellValue[], mapping: ColumnMapping, rowNumber: number, currency: SupportedCurrency = "EGP"): ParsedImportRow {
   const raw = row.map((c) => (c === null || c === undefined ? null : String(c)));
   const get = (f: ImportField) => (mapping[f] === undefined ? undefined : row[mapping[f]!]);
   if (row.every((c) => cellText(c) === "")) {
@@ -344,18 +346,25 @@ function parseRow(row: CellValue[], mapping: ColumnMapping, rowNumber: number): 
   } else if (typeof amountRaw === "number") {
     if (!Number.isFinite(amountRaw) || amountRaw <= 0) errors.push({ field: "amount", reason: "amount must be positive" });
     else {
-      const scaled = amountRaw * 100;
+      const exp = currencyMinorExponent(currency);
+      const scale = 10 ** exp;
+      const scaled = amountRaw * scale;
       const minor = Math.round(scaled);
       if (!Number.isSafeInteger(minor)) errors.push({ field: "amount", reason: "amount exceeds safe integer range" });
-      else if (Math.abs(scaled - minor) > 1e-6) errors.push({ field: "amount", reason: "amount has more than 2 decimal places" });
+      else if (Math.abs(scaled - minor) > 1e-6) {
+        errors.push({
+          field: "amount",
+          reason: exp === 0 ? "amount must be a whole number (no decimal places)" : `amount has more than ${exp} decimal places`,
+        });
+      }
       else amountMinor = BigInt(minor);
     }
   } else {
     try {
       const cleanedAmount = cellText(amountRaw)
-        .replace(/EGP|egp|L\.?E\.?|جنيهات|جنيها|جنيه|ج\.م\.?|جم/gi, "")
+        .replace(IMPORT_CURRENCY_STRIP_RE, "")
         .trim();
-      amountMinor = parseEgp(cleanedAmount);
+      amountMinor = parseMoney(cleanedAmount, currency);
       if (amountMinor <= 0n) errors.push({ field: "amount", reason: "amount must be positive" });
     } catch {
       errors.push({ field: "amount", reason: `unparseable amount: ${cellText(amountRaw)}` });
@@ -388,17 +397,23 @@ function parseRow(row: CellValue[], mapping: ColumnMapping, rowNumber: number): 
 }
 
 /** Parses every row below the header, in chunks so 5,000-row files stay flat in memory behaviour. */
-export function parseImportGrid(grid: Grid, mapping: ColumnMapping, headerRowIndex: number): ParsedImportRow[] {
+export function parseImportGrid(
+  grid: Grid,
+  mapping: ColumnMapping,
+  headerRowIndex: number,
+  currency: SupportedCurrency | string = "EGP",
+): ParsedImportRow[] {
   if (!Number.isInteger(headerRowIndex) || headerRowIndex < -1) {
     throw new Error(`invalid headerRowIndex: ${headerRowIndex}`);
   }
   for (const f of REQUIRED_FIELDS) {
     if (mapping[f] === undefined) throw new Error(`import mapping is missing required field: ${f}`);
   }
+  const code = normalizeCurrencyCode(currency);
   const out: ParsedImportRow[] = [];
   for (let start = headerRowIndex + 1; start < grid.length; start += IMPORT_CHUNK_SIZE) {
     const chunk = grid.slice(start, start + IMPORT_CHUNK_SIZE);
-    chunk.forEach((row, i) => out.push(parseRow(row ?? [], mapping, start + i + 1)));
+    chunk.forEach((row, i) => out.push(parseRow(row ?? [], mapping, start + i + 1, code)));
   }
   return out;
 }

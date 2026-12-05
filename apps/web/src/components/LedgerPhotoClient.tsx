@@ -253,7 +253,7 @@ export function LedgerPhotoClient() {
             if (e.dataTransfer.files?.length) void onFiles(Array.from(e.dataTransfer.files));
           }}
           className={cn(
-            "panel-shadow relative flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-border/80 bg-surface/90 p-8 text-center transition-all hover:border-primary/60 hover:bg-surface-muted/30 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 lg:col-span-7",
+            "panel-shadow relative flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-border/80 bg-surface/90 p-8 text-center transition-[background-color,border-color,color,box-shadow,transform,opacity] hover:border-primary/60 hover:bg-surface-muted/30 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 lg:col-span-7",
             isDragging && "border-primary bg-primary/5 ring-2 ring-primary/30",
             busy && "cursor-not-allowed opacity-70",
           )}

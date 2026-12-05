@@ -51,6 +51,7 @@ function redactSettingsForAudit(s: TenantSettings) {
 export const createTenantInput = z.object({
   businessNameAr: z.string().trim().min(2).max(120),
   businessNameEn: z.string().trim().max(120).optional(),
+  currency: z.enum(["EGP", "SAR", "USD", "AED", "EUR", "KWD", "JPY"]).optional(),
   timezone: z.string().min(3).max(64).refine(isValidTimezone, { message: "timezone must be a valid IANA timezone (e.g. Africa/Cairo)" }).default("Africa/Cairo"),
   quietStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default("21:00"),
   quietEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default("09:00"),
@@ -90,6 +91,7 @@ export async function listTenantsForUser(owner: Db, userId: string) {
 export async function createTenantForUser(app: Db, userId: string, input: CreateTenantInput): Promise<{ tenantId: string }> {
   const tenantId = uuidv7();
   const settings: TenantSettings = {
+    currency: input.currency ?? "EGP",
     quietStart: input.quietStart, quietEnd: input.quietEnd,
     fridayMorningSkip: input.fridayMorningSkip, autoCloseEnabled: false,
     defaultChannel: "whatsapp", tone: input.tone,

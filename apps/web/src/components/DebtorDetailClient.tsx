@@ -189,8 +189,9 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
     }
   }
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   async function onDelete() {
-    if (!window.confirm(isAr ? "هل أنت متأكد من حذف هذا العميل؟" : "Are you sure you want to delete this customer?")) return;
     setBusy(true); setActionError(null);
     try {
       await trpc.debtors.remove.mutate({ id: debtorId });
@@ -459,10 +460,33 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
               <PencilSimple size={17} aria-hidden />
               {tc.has("edit") ? tc("edit") : (isAr ? "تعديل" : "Edit")}
             </button>
-            <button type="button" data-testid="debtor-delete" disabled={busy} aria-busy={busy} onClick={() => void onDelete()} className={cn(buttonVariants({ variant: "outline", size: "default" }), "border-status-overdue-fg/40 text-status-overdue-fg")}>
-              <Trash size={17} aria-hidden />
-              {t("delete")}
-            </button>
+            {confirmDelete ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-status-overdue-fg/40 bg-status-overdue-bg/40 p-1">
+                <button
+                  type="button"
+                  data-testid="debtor-delete-confirm"
+                  disabled={busy}
+                  aria-busy={busy}
+                  onClick={() => void onDelete()}
+                  className={cn(buttonVariants({ variant: "destructive", size: "sm" }))}
+                >
+                  {isAr ? "تأكيد الحذف" : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(false)}
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                >
+                  {isAr ? "إلغاء" : "Cancel"}
+                </button>
+              </div>
+            ) : (
+              <button type="button" data-testid="debtor-delete" disabled={busy} aria-busy={busy} onClick={() => setConfirmDelete(true)} className={cn(buttonVariants({ variant: "outline", size: "default" }), "border-status-overdue-fg/40 text-status-overdue-fg")}>
+                <Trash size={17} aria-hidden />
+                {t("delete")}
+              </button>
+            )}
           </div>
         </div>
 

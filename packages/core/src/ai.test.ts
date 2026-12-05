@@ -571,4 +571,18 @@ describe("receiptExtractionSchema multi-currency and reference checks", () => {
     });
     expect(blankRef.checks.find((c) => c.key === "duplicate_reference")?.passed).toBe(false);
   });
+
+  it("generateSmartNotification resolves display currency symbols (KWD/JPY/USD) to exact ISO exponents", () => {
+    const kwdBySymbol = generateSmartNotification({
+      debtorName: "عميل الكويت", amountMinor: 12345n, currency: "د.ك",
+      daysOverdue: 0, dueDate: "2026-12-01", tenantBusinessName: "شركة الخليج", locale: "ar",
+    });
+    expect(kwdBySymbol.notificationText).toContain("12.345 د.ك");
+
+    const jpyBySymbol = generateSmartNotification({
+      debtorName: "Tokyo Co", amountMinor: 5000n, currency: "¥",
+      daysOverdue: 0, dueDate: "2026-12-01", tenantBusinessName: "Store", locale: "en",
+    });
+    expect(jpyBySymbol.notificationText).toContain("5,000 JPY");
+  });
 });
