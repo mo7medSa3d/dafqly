@@ -41,74 +41,74 @@ Secondary demo account: `demo@tahseel.test` / `DafqlyDemo2026!`
 
 Landing page (EN) — activity feed with reminders, receipt claims, and cheques:
 
-![Dafqly landing page](docs/screenshots/01-landing-en.png)
+![Dafqly landing page](docs/screenshots/01-landing-en.webp)
 
 FAQ, call-to-action, and footer:
 
-![Landing FAQ and CTA](docs/screenshots/02-landing-faq-cta-en.png)
+![Landing FAQ and CTA](docs/screenshots/02-landing-faq-cta-en.webp)
 
 Sign-in with tenant-isolation notice:
 
-![Sign-in page](docs/screenshots/03-login-en.png)
+![Sign-in page](docs/screenshots/03-login-en.webp)
 
 ### Dashboard & KPIs
 
 Collections overview — outstanding, collected this month, overdue, per-currency
 balances, and collection rate (EN):
 
-![English dashboard overview](docs/screenshots/04-dashboard-en.png)
+![English dashboard overview](docs/screenshots/04-dashboard-en.webp)
 
 Arabic RTL overview (light theme):
 
-![Arabic dashboard, light theme](docs/screenshots/13-dashboard-ar-light.png)
+![Arabic dashboard, light theme](docs/screenshots/13-dashboard-ar-light.webp)
 
 Arabic analytics — aging buckets, top debtors, reminder performance:
 
-![Arabic dashboard aging analysis](docs/screenshots/14-dashboard-ar-light-aging.png)
+![Arabic dashboard aging analysis](docs/screenshots/14-dashboard-ar-light-aging.webp)
 
 Dark-theme Arabic dashboard with the copilot dock:
 
-![Arabic dashboard, dark theme](docs/screenshots/08-dashboard-ar-dark.png)
+![Arabic dashboard, dark theme](docs/screenshots/08-dashboard-ar-dark.webp)
 
 ### AI copilot
 
 Copilot welcome with suggested questions over your ledger:
 
-![AI copilot welcome](docs/screenshots/05-dashboard-ai-en.png)
+![AI copilot welcome](docs/screenshots/05-dashboard-ai-en.webp)
 
 Copilot tools running live ("Read workspace KPIs"):
 
-![AI copilot running workspace tools](docs/screenshots/06-dashboard-ai-thinking-en.png)
+![AI copilot running workspace tools](docs/screenshots/06-dashboard-ai-thinking-en.webp)
 
 Executive briefing — bounced-cheque alert, action queue, and top priorities
 computed from workspace data:
 
-![AI executive briefing](docs/screenshots/07-dashboard-ai-briefing-en.png)
+![AI executive briefing](docs/screenshots/07-dashboard-ai-briefing-en.webp)
 
 ### Customers, cheques & tasks
 
 Customers (العملاء) — balances, smart-priority scoring, WhatsApp quick actions,
 and reminder controls (dark theme):
 
-![Arabic debtors list, dark theme](docs/screenshots/09-debtors-ar-dark.png)
+![Arabic debtors list, dark theme](docs/screenshots/09-debtors-ar-dark.webp)
 
 Customers with notification center (disputes, payment promises) — light theme:
 
-![Arabic debtors list with notifications](docs/screenshots/15-debtors-ar-light.png)
+![Arabic debtors list with notifications](docs/screenshots/15-debtors-ar-light.webp)
 
 Cheque management (إدارة الشيكات) — postdated cheques, maturity alerts, and
 photo intake:
 
-![Arabic cheques management](docs/screenshots/10-cheques-ar.png)
+![Arabic cheques management](docs/screenshots/10-cheques-ar.webp)
 
 Tasks & tickets workspace (المهام والتذاكر) — team workload distribution and
 AI-suggested reminders:
 
-![Arabic tasks workspace](docs/screenshots/11-tasks-ar.png)
+![Arabic tasks workspace](docs/screenshots/11-tasks-ar.webp)
 
 Arabic aging analysis donut with overdue concentration:
 
-![Arabic aging analysis](docs/screenshots/12-dashboard-ar-aging.png)
+![Arabic aging analysis](docs/screenshots/12-dashboard-ar-aging.webp)
 
 ## Features
 
