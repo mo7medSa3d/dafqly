@@ -36,7 +36,9 @@ if (process.env.NODE_ENV === "production" && process.env.ALLOW_PROD_SEED !== "1"
 }
 
 const phoneHash = (e164: string) => createHmac("sha256", pepper).update(e164).digest("hex");
-export const RICH_EMAIL = "rich@tahseel.test";
+// Login email defaults to rich@tahseel.test (e2e depends on it); the public
+// portfolio demo overrides it via RICH_DEMO_EMAIL (e.g. demo@dafqly.app).
+export const RICH_EMAIL = process.env.RICH_DEMO_EMAIL?.trim() || "rich@tahseel.test";
 export const RICH_PASSWORD = process.env.RICH_DEMO_PASSWORD ?? process.env.DEMO_PASSWORD ?? randomBytes(16).toString("hex");
 // Fixed dev-only public-statement token (synthetic tenant, local dev/e2e only).
 export const RICH_STATEMENT_TOKEN = "rich-statement-demo-2026-token-0001";

@@ -14,6 +14,11 @@ import { LocaleToggle } from "./LocaleToggle";
 import { SecurityNotice, btnPrimary, inputCls, labelCls } from "./ui";
 import { SecurityLockBadge } from "./illustrations";
 
+// Public demo account (synthetic data only — see packages/db seed-rich).
+// Shown on the login page so visitors can enter the demo without signing up.
+const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_EMAIL ?? "demo@dafqly.app";
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? "demo1234";
+
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const t = useTranslations("auth");
   const locale = useLocale();
@@ -86,6 +91,27 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         ? `/${locale}/onboarding${selectedPlan ? `?plan=${encodeURIComponent(selectedPlan)}` : ""}`
         : `/${locale}/dashboard`;
       router.push(target);
+      router.refresh();
+    } catch {
+      setError(t("failed"));
+      setShake((n) => n + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDemoLogin() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signIn.email({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+      if (result.error) {
+        setError(t("failed"));
+        setShake((n) => n + 1);
+        return;
+      }
+      router.push(`/${locale}/dashboard`);
       router.refresh();
     } catch {
       setError(t("failed"));
@@ -218,6 +244,19 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {busy ? <SpinnerGap size={18} className="animate-spin" aria-hidden /> : <LockKey size={18} aria-hidden />}
               {mode === "signup" ? t("signupCta") : t("loginCta")}
             </button>
+            {mode === "login" && (
+              <div data-testid="demo-account-box" className="flex flex-col gap-2.5 rounded-xl border border-dashed border-border bg-muted/60 px-4 py-3.5">
+                <p className="text-sm font-bold">{ar ? "عايز تتفرج على النظام؟ ادخل بحساب الديمو" : "Want to explore? Use the demo account"}</p>
+                <div dir="ltr" className="flex flex-col gap-1 font-mono text-xs text-muted-foreground">
+                  <span>{DEMO_EMAIL}</span>
+                  <span>{DEMO_PASSWORD}</span>
+                </div>
+                <button type="button" data-testid="demo-login" onClick={onDemoLogin} disabled={busy} aria-busy={busy} className="min-h-10 rounded-full border border-border bg-card px-4 text-sm font-bold transition-colors hover:bg-accent disabled:opacity-60">
+                  {ar ? "الدخول بحساب الديمو فورًا" : "Sign in with demo account"}
+                </button>
+                <p className="text-xs text-muted-foreground">{ar ? "بيانات وهمية لمعاينة النظام فقط — من غير إنشاء حساب." : "Synthetic data for previewing the system — no sign-up needed."}</p>
+              </div>
+            )}
           </form>
 
           <SecurityNotice compact body={ar ? "بيانات حسابك ومعاملاتك المالية مشفّرة ومحمية بالكامل." : "Your account and financial data are encrypted and protected."} />

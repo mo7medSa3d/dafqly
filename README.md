@@ -1,74 +1,176 @@
-# Dafqly
+# Dafqly — دفـقلي
 
-Dafqly is a multi-tenant, Arabic-first (RTL) B2B accounts receivable and collections SaaS platform. It combines PostgreSQL Row-Level Security (RLS) ledgers, automated WhatsApp/SMS reminder workflows, Paymob payment links, customer payment portals, cheque tracking, and an approval-gated AI copilot.
+**Arabic-first (RTL) B2B accounts-receivable & collections SaaS.** Dafqly helps
+finance teams track outstanding invoices, send automated WhatsApp/SMS payment
+reminders, collect through Paymob payment links, follow postdated cheques,
+answer customer disputes, and work a daily collection queue — with strict
+per-tenant data isolation (PostgreSQL Row-Level Security) and an
+approval-gated AI copilot that drafts, prioritizes, and explains, but never
+sends or books anything without a human clicking approve.
 
-## Requirements
+> إدارة تحصيل عربية أولًا: فواتير، تذكيرات واتساب مؤتمتة، شيكات آجلة،
+> روابط دفع إلكترونية، ومساعد ذكي يراجع قبل أي إجراء.
 
-- **Node.js** 22+
-- **pnpm** 10+ (`pnpm@10.34.9` via Corepack)
-- **PostgreSQL** 16
-- **Redis** 7
-- **S3-compatible storage** (MinIO provided for local development)
+---
 
-## Setup
+## Live demo
+
+| | |
+| --- | --- |
+| **Demo URL** | https://peripherals-stopping-massachusetts-dates.trycloudflare.com |
+| **Email** | `demo@dafqly.app` |
+| **Password** | `demo1234` |
+
+Open the login page (`/ar/login` or `/en/login`) — the demo credentials are
+shown in a dedicated box with a one-click **"Sign in with demo account"**
+button. No sign-up needed: you land directly on a fully seeded workspace
+(**شركة الدلتا للتجارة والمقاولات**) with 12 customers, 32 invoices, 16
+payments, 6 cheques, 6 promises-to-pay, 3 disputes, reminders, messages, and
+collection tasks. All people, phones, and amounts are synthetic.
+
+Secondary demo account: `demo@tahseel.test` / `DafqlyDemo2026!`
+(3 customers, 3 invoices). Public customer statement:
+`/s/rich-statement-demo-2026-token-0001`.
+
+> The demo runs behind a Cloudflare Tunnel on the developer's machine, so the
+> URL above is live while that machine is on, and a fresh URL is issued on
+> every tunnel restart. See [`docs/CLOUDFLARE-DEPLOY.md`](docs/CLOUDFLARE-DEPLOY.md)
+> for the quick-tunnel command and the named-tunnel (stable domain) setup.
+
+## Screenshots
+
+Marketing landing (EN):
+
+![Dafqly landing page](docs/screenshots/01-landing-en.png)
+
+Dashboard with the AI copilot open — executive briefing over live ledger data:
+
+![Dashboard with AI copilot](docs/screenshots/05-dashboard-ai-en.png)
+
+Copilot answering from the workspace (bounced-cheque alert, action queue):
+
+![AI briefing on the dashboard](docs/screenshots/07-dashboard-ai-briefing-en.png)
+
+Arabic RTL workspace — aging analysis and top debtors:
+
+![Arabic dashboard](docs/screenshots/12-dashboard-ar.png)
+
+Customers (العملاء) in Arabic, with notifications and smart-priority filters:
+
+![Arabic debtors list](docs/screenshots/15-debtors-ar.png)
+
+More captures live in [`docs/screenshots/`](docs/screenshots/).
+
+## Features
+
+- **Ledger core** — multi-currency invoices (kept separate per currency),
+  payments & allocations, partial payments, refunds, promises-to-pay,
+  disputes, and an audit log. Streaming-safe rounding done in minor units.
+- **Automated reminders** — WhatsApp Cloud API + SMS fallback on schedules
+  with quiet hours, Friday-morning skip, per-tenant tone, and idempotent
+  delivery (`DRY_RUN_MESSAGING` renders without sending).
+- **Paymob collection links** — invoices get hosted payment links; webhook
+  HMAC-SHA512 verification, replay protection, and fake-mode for demos.
+- **Customer portal & public statements** — tokenized statement links where
+  clients view balances, claim payments, upload transfer receipts, and
+  promise to pay.
+- **Postdated cheques** — maturity tracking, upcoming-cheque alerts, and
+  bounce handling wired into the copilot briefing.
+- **Smart Scan (OCR)** — photograph a paper ledger/receipt and get draft
+  rows to confirm before anything is booked.
+- **Approval-gated AI copilot** — daily briefing, smart drafts, "ask AI"
+  over your ledger, optimal-reminder scheduling, liquidity & risk analysis,
+  and settlement plans. Actions require approval; model calls run behind
+  per-tenant and platform monthly budgets.
+- **Multi-tenancy done properly** — PostgreSQL RLS with an app role that
+  cannot bypass tenant isolation, tenant-scoped sessions, and rate limits.
+- **Arabic-first UX** — full RTL with Eastern-Arabic numerals option,
+  `Africa/Cairo` defaults, next-intl parity enforced in CI lint.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Web | Next.js 15 (App Router), React 19, Tailwind, tRPC, better-auth |
+| Worker | Node + BullMQ (reminder engine, nightly maintenance) |
+| Data | PostgreSQL 16 (RLS), Drizzle ORM, Redis 7 |
+| Storage / mail | S3-compatible (MinIO local), SMTP (Mailpit local) |
+| Payments / messaging | Paymob, Meta WhatsApp Cloud API, SMS providers |
+| AI | OpenRouter / Gemini / Anthropic behind a provider abstraction |
+| Monorepo | pnpm workspaces (`apps/web`, `apps/worker`, `packages/*`) |
+
+## Run locally
+
+Requirements: **Node.js 22+**, **pnpm 10+** (Corepack pins 10.34.9),
+**Docker** (Postgres 16, Redis 7, MinIO, Mailpit).
 
 ```bash
-git clone <repo-url> dafqly
+git clone https://github.com/mo7medSa3d/dafqly.git
 cd dafqly
 cp .env.example .env
-# Set POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, SESSION_SECRET, and PHONE_HASH_PEPPER in .env
+# Set POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, SESSION_SECRET (32+ chars),
+# and PHONE_HASH_PEPPER (32+ chars) in .env
 docker compose up -d
 pnpm install
 pnpm db:migrate
+
+# Rich synthetic demo tenant (12 debtors / 32 invoices / …)
+# Login shown on the login page: demo@dafqly.app / demo1234
+RESET_RICH_SEED=1 pnpm db:seed:rich
+
+# Terminal 1 — web (http://localhost:3000)
+pnpm dev
+# Terminal 2 — reminder worker
+pnpm worker
 ```
 
-## Configuration
+Production: `pnpm build && pnpm start`. Health endpoints: `/healthz`
+(liveness) and `/readyz` (DB + Redis readiness).
+
+## Configuration (highlights)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NODE_ENV` | `development` | Runtime environment (`development`, `test`, `production`) |
-| `APP_URL` | `http://localhost:3000` | Public base URL for auth callbacks, links, and webhooks |
-| `DEFAULT_TIMEZONE` | `Africa/Cairo` | Default tenant timezone for quiet hours and schedules |
-| `DEFAULT_LOCALE` | `ar` | Default UI locale (`ar` / `en`) |
-| `SESSION_SECRET` | *(required)* | 32+ char secret for session signing |
-| `PHONE_HASH_PEPPER` | *(required)* | 32+ char HMAC pepper for `debtors.phone_hash` |
-| `DATABASE_URL` | `postgres://tahseel:tahseel@localhost:5432/tahseel` | Owner DB connection (migrations and platform jobs) |
-| `APP_DATABASE_URL` | `postgres://tahseel_app:tahseel_app_dev@localhost:5432/tahseel` | RLS-enforced application DB connection |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection for BullMQ queues |
-| `S3_ENDPOINT` / `S3_BUCKET` | `http://localhost:9000` / `tahseel-files` | S3-compatible storage endpoint and bucket |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `minioadmin` / `minioadmin` | Object storage credentials (`S3_FORCE_PATH_STYLE=true` for MinIO) |
-| `DRY_RUN_MESSAGING` | `true` | Render messages without calling external WhatsApp/SMS APIs |
-| `WHATSAPP_*` / `SMS_*` | *(empty)* | Meta WhatsApp Cloud API credentials and SMS fallback |
-| `PAYMOB_*` | `PAYMOB_ALLOW_FAKE=false` | Paymob keys, integration ID, and HMAC-SHA512 webhook secret |
-| `AI_PROVIDER` / `AI_MODEL` | `gemini` / `gemini-3.1-flash-lite` | LLM provider (`gemini`, `anthropic`, or OpenRouter) and model |
-| `LLM_MONTHLY_BUDGET_USD` | `50` | Platform monthly AI spend ceiling (`LLM_PER_TENANT_DAILY_BUDGET_USD=2`) |
-| `SENTRY_DSN` / `LOG_LEVEL` | *(empty)* / `info` | Error tracking DSN and structured log level |
+| `APP_URL` | `http://localhost:3000` | Public base URL (auth, webhooks, links) |
+| `TRUSTED_ORIGINS` | — | Extra comma-separated allowed origins (e.g. tunnel hosts) |
+| `SESSION_SECRET` / `PHONE_HASH_PEPPER` | *(required)* | 32+ char signing secret / HMAC pepper |
+| `DATABASE_URL` / `APP_DATABASE_URL` | `postgres://…@localhost:5432/tahseel` | Owner (migrations) / RLS app role |
+| `REDIS_URL` | `redis://localhost:6379` | BullMQ queues |
+| `DRY_RUN_MESSAGING` | `true` | Render reminders without calling WhatsApp/SMS |
+| `PAYMOB_ALLOW_FAKE` | demo-friendly | Simulated Paymob links when keys are absent |
+| `AI_PROVIDER` / `AI_MODEL` | `openrouter` / … | Copilot provider + model (`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, Anthropic…) |
+| `NEXT_PUBLIC_DEMO_EMAIL` / `NEXT_PUBLIC_DEMO_PASSWORD` | `demo@dafqly.app` / `demo1234` | Demo credentials displayed on the login page |
 
-See `.env.example` for the full list of variables and local Mailpit SMTP defaults.
-
-## Run
-
-```bash
-# Development (run web and worker in separate terminals)
-pnpm dev
-pnpm worker
-
-# Production build and start
-pnpm build && pnpm start
-```
+See `.env.example` for the full list.
 
 ## Test
 
 ```bash
-pnpm lint       # ESLint, brand-token check, secrets scan, i18n parity
-pnpm typecheck  # TypeScript check across all workspaces
-pnpm test       # Unit and integration tests
-pnpm test:e2e   # Migrates, resets demo seed, and runs Playwright E2E suite
+pnpm lint       # ESLint + brand-token check + secrets scan + i18n parity
+pnpm typecheck  # TypeScript across all workspaces
+pnpm test       # Unit + integration tests
+pnpm test:e2e   # Migrate + demo seed + Playwright suite
 ```
 
 ## Deploy
 
-- **Containers**: Build and run the `web` and `worker` Docker targets (`docker build --target web` and `docker build --target worker`) against managed PostgreSQL 16, Redis 7, and S3-compatible storage.
-- **Health checks**: Use `/healthz` for liveness probes and `/readyz` for readiness probes (verifies database and Redis connectivity).
-- **Backups & recovery**: Run `scripts/backup.sh` for scheduled PostgreSQL dumps and `scripts/restore.sh` to restore from backup archives.
-- **Operations & security**: Follow [docs/RUNBOOK.md](docs/RUNBOOK.md) for deployment, provider cutover, and incident procedures, and [docs/SECURITY.md](docs/SECURITY.md) for security controls and release checklists.
+- **Cloudflare (current demo)** — the live demo is exposed through a
+  Cloudflare Tunnel; steps and the named-tunnel upgrade path are in
+  [`docs/CLOUDFLARE-DEPLOY.md`](docs/CLOUDFLARE-DEPLOY.md).
+- **Containers** — `docker build --target web` / `--target worker` against
+  managed PostgreSQL 16, Redis 7, and S3-compatible storage. Runbook:
+  [`docs/RUNBOOK.md`](docs/RUNBOOK.md), security model: [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Project layout
+
+```
+apps/web        Next.js app (pages, API, tRPC, auth)
+apps/worker     BullMQ reminder/maintenance worker
+packages/core   env config, shared domain primitives
+packages/db     Drizzle schema, migrations, seeds (demo/rich/stress)
+packages/providers  WhatsApp/SMS/Paymob/AI provider adapters
+packages/reminders  scheduling & reminder engine
+packages/brand  brand tokens (name, colors, fonts)
+packages/templates  message templates (ar/en)
+docs/screenshots  portfolio captures
+```
