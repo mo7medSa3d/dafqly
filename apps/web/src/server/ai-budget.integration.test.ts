@@ -2,12 +2,12 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { ownerDb, appDb } from "./db";
-import { user as userTable, tenants, aiGlobalBudget } from "@tahseel/db/schema";
+import { user as userTable, tenants, aiGlobalBudget, aiGlobalUsage } from "@tahseel/db/schema";
 import { AppError } from "@tahseel/core";
 import { createTenantForUser } from "./services";
 import {
   estimateAiCostUsdMicros, reserveGlobalAiBudget, settleGlobalAiBudget,
-  releaseGlobalAiBudget,
+  releaseGlobalAiBudget, reconcileStaleAiReservations,
 } from "./ai-budget";
 
 /**
@@ -44,7 +44,21 @@ d("Prompt 04 §9: global AI budget under concurrency", () => {
     await o.delete(userTable).where(eq(userTable.id, user.id));
   });
 
-  it("40 concurrent reservations fit exactly floor(cap / reserve) — the rest fail, none over-reserve", async () => {
+  it("40 concurrent reservations fit exactly floor(available / reserve) — the rest fail, none over-reserve", async () => {
+    await reconcileStaleAiReservations(owner());
+    const [before] = await owner().select().from(aiGlobalBudget).where(eq(aiGlobalBudget.singletonId, 1));
+    const now = new Date();
+    const period = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const activePeriod = before?.periodStart === period;
+    const spentBefore = activePeriod ? (before?.spentUsdMicros ?? 0n) : 0n;
+    const reservedBefore = activePeriod ? (before?.reservedUsdMicros ?? 0n) : 0n;
+    const capUsd = Number(process.env.AI_GLOBAL_MONTHLY_USD_CAP ?? 50);
+    const reserveUsd = Math.min(Number(process.env.AI_GLOBAL_REQUEST_RESERVE_USD ?? 1.5), capUsd);
+    const capMicros = BigInt(Math.round(capUsd * 1_000_000));
+    const reserveMicros = BigInt(Math.round(reserveUsd * 1_000_000));
+    const available = capMicros > (spentBefore + reservedBefore) ? capMicros - spentBefore - reservedBefore : 0n;
+    const expectedFit = Math.min(40, Number(available / reserveMicros));
+
     const keys = Array.from({ length: 40 }, () => randomUUID());
     const settled = await Promise.allSettled(
       keys.map((key) => reserveGlobalAiBudget(owner(), tenantId, key, "gemini-3.8-flash")),
@@ -53,23 +67,37 @@ d("Prompt 04 §9: global AI budget under concurrency", () => {
     try {
       const ok = settled.filter((r) => r.status === "fulfilled");
       const failed = settled.filter((r) => r.status === "rejected");
-      // Defaults: cap $50, reserve $1.50 → 33 fit ($49.50), the 34th would
-      // need $51.00 > $50.
-      expect(ok.length).toBe(33);
-      expect(failed.length).toBe(7);
+      expect(ok.length).toBe(expectedFit);
+      expect(failed.length).toBe(40 - expectedFit);
       for (const f of failed) {
         expect((f as PromiseRejectedResult).reason).toBeInstanceOf(AppError);
         expect(((f as PromiseRejectedResult).reason as AppError).code).toBe("AI_GLOBAL_BUDGET_EXCEEDED");
       }
-      // The budget row shows exactly the 33 reservations, no more.
       const [row] = await owner().select().from(aiGlobalBudget).where(eq(aiGlobalBudget.singletonId, 1));
-      expect(row?.reservedUsdMicros).toBe(33n * 1_500_000n);
+      expect(row?.reservedUsdMicros).toBe(reservedBefore + BigInt(expectedFit) * reserveMicros);
     } finally {
       // Cleanup: release every reservation that succeeded even if an assertion fails.
       await Promise.all(okKeys.map((key) => releaseGlobalAiBudget(owner(), key)));
     }
     const [clean] = await owner().select().from(aiGlobalBudget).where(eq(aiGlobalBudget.singletonId, 1));
-    expect(clean?.reservedUsdMicros).toBe(0n);
+    expect(clean?.reservedUsdMicros).toBe(reservedBefore);
+  });
+
+  it("reaps stale reserved rows so crashed calls cannot permanently exhaust the cap", async () => {
+    const staleKey = randomUUID();
+    const [before] = await owner().select().from(aiGlobalBudget).where(eq(aiGlobalBudget.singletonId, 1));
+    const reservedBefore = before?.reservedUsdMicros ?? 0n;
+    const { reservedUsdMicros } = await reserveGlobalAiBudget(owner(), tenantId, staleKey, "gemini-3.8-flash");
+    const expiredAt = new Date(Date.now() - 20 * 60_000);
+    await owner().update(aiGlobalUsage).set({ createdAt: expiredAt }).where(eq(aiGlobalUsage.requestKey, staleKey));
+
+    const reaped = await reconcileStaleAiReservations(owner(), 15 * 60_000);
+    expect(reaped).toBeGreaterThanOrEqual(1);
+    const [usage] = await owner().select().from(aiGlobalUsage).where(eq(aiGlobalUsage.requestKey, staleKey));
+    expect(usage?.status).toBe("released");
+    const [after] = await owner().select().from(aiGlobalBudget).where(eq(aiGlobalBudget.singletonId, 1));
+    expect(after?.reservedUsdMicros).toBe(reservedBefore);
+    expect(reservedUsdMicros).toBeGreaterThan(0n);
   });
 
   it("records the full token-cost estimate when it exceeds the admission cap", async () => {

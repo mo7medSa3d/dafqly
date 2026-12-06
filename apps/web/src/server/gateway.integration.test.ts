@@ -316,6 +316,10 @@ d("F5 gateway payments (service layer)", () => {
       .rejects.toMatchObject({ code: "INVALID_REFUND" });
     let detail = await getDebtorDetail(app(), tenantId, debtor.id);
     expect(detail.invoices[0]).toMatchObject({ paidMinor: "50000", status: "paid" });
+    await expect(confirmClaimedPayment(app(), tenantId, user.id, intents[0]!.id))
+      .rejects.toMatchObject({ code: "REFUND_MANAGED_VIA_REFUNDS" });
+    await expect(rejectClaimedPayment(app(), tenantId, user.id, intents[0]!.id))
+      .rejects.toMatchObject({ code: "REFUND_MANAGED_VIA_REFUNDS" });
     // Only after provider-side verification may an owner release the claim.
     await rejectRefundIntent(app(), tenantId, user.id, intents[0]!.id);
     const ok = await refundGatewayPayment(deps(), tenantId, user.id, { paymentId: paid.paymentId! });

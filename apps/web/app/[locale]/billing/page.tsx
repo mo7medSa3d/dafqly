@@ -1,22 +1,13 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { auth } from "@/server/auth";
-import { runtimeModeFlags } from "@/server/env";
-import { ownerDb } from "@/server/db";
-import { listTenantsForUser } from "@/server/services";
+import { requireWorkspaceContext } from "@/server/workspace-page";
 import { AppShell } from "@/components/AppShell";
 import { BillingClient } from "@/components/BillingClient";
 
 export default async function BillingPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user) redirect(`/${locale}/login`);
-  const mine = await listTenantsForUser(ownerDb(), session.user.id);
-  const tenant = mine[0];
-  if (!tenant) redirect(`/${locale}/onboarding`);
+  const { shellProps } = await requireWorkspaceContext(locale, { ownerOnly: true });
 
   return (
-    <AppShell locale={locale} demoMode={runtimeModeFlags()} digits="latin" businessName={tenant.businessNameAr} currency={tenant.settings?.currency ?? "EGP"} testId="billing-page">
+    <AppShell {...shellProps} testId="billing-page">
       <div className="flex w-full flex-col gap-6">
         <BillingClient locale={locale} />
       </div>

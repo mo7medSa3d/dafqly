@@ -13,7 +13,7 @@ import * as schema from "@tahseel/db/schema";
  * EMAIL_NOT_CONFIGURED (email.ts) instead of silently never verifying.
  */
 export function emailVerificationEnabled(): boolean {
-  if (process.env.NODE_ENV === "test") {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) {
     return process.env.EMAIL_VERIFICATION_ENABLED === "1" || process.env.EMAIL_VERIFICATION_ENABLED === "true";
   }
   return env().EMAIL_VERIFICATION_ENABLED;

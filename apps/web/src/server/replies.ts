@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { v7 as uuidv7 } from "uuid";
 import {
   AppError, actionForIntent, canTransition, formatMoney, isOptOutText, localDateOf, normalizeCurrencyCode,
   nextAllowedSlot, resolveRelativeDate, zonedTimeToUtc, addDaysIso,
@@ -9,7 +10,7 @@ import {
 } from "@tahseel/db/schema";
 import { withTenant, type Db } from "@tahseel/db";
 import type { OcrLlmProvider } from "@tahseel/providers";
-import { applyOptOut, planForInvoice, policyFor, type EngineDeps } from "@tahseel/reminders";
+import { applyOptOut, planForInvoice, policyFor, resolveTenantWhatsappOverride, type EngineDeps } from "@tahseel/reminders";
 import { renderTemplate } from "@tahseel/templates";
 
 /**
@@ -53,12 +54,15 @@ export async function processInboundReply(
   if (isOptOutText(input.text)) {
     await applyOptOut(deps.engine, tenantId, input.debtorId, now, "keyword");
     const intentId = await withTenant(app, tenantId, async (tx) => {
-      const [row] = await tx.insert(messageIntents).values({
+      const [inserted] = await tx.insert(messageIntents).values({
         tenantId, messageId: input.messageId, intent: "opt_out",
         extracted: { source: "keyword" } as never, confidence: 1,
         resolvedBy: "auto", actionTaken: "opt_out",
-      }).returning();
-      return row!.id;
+      }).onConflictDoNothing().returning();
+      if (inserted) return inserted.id;
+      const [existing] = await tx.select({ id: messageIntents.id }).from(messageIntents)
+        .where(eq(messageIntents.messageId, input.messageId)).limit(1);
+      return existing!.id;
     });
     return { intent: "opt_out", confidence: 1, action: "opt_out_keyword", resolvedBy: "auto", intentId, promisedDate: null };
   }
@@ -77,9 +81,17 @@ export async function processInboundReply(
   const todayIso = localDateOf(now, setup.tenant.timezone);
 
   // (2) Classify. The debtor's text is quoted data in the prompt (providers).
-  const result = await deps.llm.classifyReply(input.text, {
-    todayIso, timezone: setup.tenant.timezone, dueOn: setup.openInvoices[0]?.dueOn ?? null,
-  });
+  // Never drop an inbound text if AI fails/times out/hits budget — fall back to human_inbox.
+  let llmErrorReason: string | null = null;
+  let result: Awaited<ReturnType<OcrLlmProvider["classifyReply"]>>;
+  try {
+    result = await deps.llm.classifyReply(input.text, {
+      todayIso, timezone: setup.tenant.timezone, dueOn: setup.openInvoices[0]?.dueOn ?? null,
+    });
+  } catch (err) {
+    llmErrorReason = err instanceof Error ? err.name : "llm_error";
+    result = { data: null, inputTokens: 0, outputTokens: 0, latencyMs: 0, model: "fallback", promptVersion: "fallback" };
+  }
 
   // (3) Allowlist + apply.
   const txResult = await withTenant(app, tenantId, async (tx) => {
@@ -88,11 +100,12 @@ export async function processInboundReply(
     });
     const classification = result.data;
     if (!classification) {
-      const [row] = await tx.insert(messageIntents).values({
+      const [inserted] = await tx.insert(messageIntents).values({
         tenantId, messageId: input.messageId, intent: "unclassified",
-        extracted: { reason: "llm output failed validation" } as never, confidence: 0,
+        extracted: { reason: llmErrorReason ?? "llm output failed validation" } as never, confidence: 0,
         resolvedBy: "human", actionTaken: "human_inbox",
-      }).returning();
+      }).onConflictDoNothing().returning();
+      const row = inserted ?? (await tx.select().from(messageIntents).where(eq(messageIntents.messageId, input.messageId)).limit(1))[0];
       return {
         outcome: {
           intent: "greeting_or_other" as const, confidence: 0, action: "human_inbox" as ReplyAction,
@@ -100,6 +113,25 @@ export async function processInboundReply(
         },
         needPlanInvoices: false,
         receiptAskBody: null,
+        receiptAskMessageId: null,
+      };
+    }
+
+    const [existingIntent] = await tx.select().from(messageIntents)
+      .where(eq(messageIntents.messageId, input.messageId)).limit(1);
+    if (existingIntent) {
+      return {
+        outcome: {
+          intent: existingIntent.intent,
+          confidence: existingIntent.confidence,
+          action: (existingIntent.actionTaken ?? "human_inbox") as ReplyAction,
+          resolvedBy: (existingIntent.resolvedBy === "auto" ? "auto" : "human") as "auto" | "human",
+          intentId: existingIntent.id,
+          promisedDate: null,
+        },
+        needPlanInvoices: false,
+        receiptAskBody: null,
+        receiptAskMessageId: null,
       };
     }
 
@@ -134,7 +166,8 @@ export async function processInboundReply(
       // planner's notBefore override so nothing fires before then either.
       const future = await tx.select().from(reminders)
         .where(and(eq(reminders.debtorId, debtor.id), eq(reminders.status, "scheduled")))
-        .orderBy(asc(reminders.dueAt));
+        .orderBy(asc(reminders.dueAt))
+        .for("update");
       const policy = policyFor(setup.tenant);
       const target = nextAllowedSlot(
         zonedTimeToUtc(addDaysIso(promisedDate, 1), policy.sendTimeLocal, policy.timezone), policy,
@@ -144,6 +177,7 @@ export async function processInboundReply(
       }
     }
     let receiptAskBody: string | null = null;
+    let receiptAskMessageId: string | null = null;
     if (action === "request_receipt") {
       // Flag for the merchant AND ask the debtor for the receipt — the
       // registry's invoice_overdue body is the approved text that asks for
@@ -156,7 +190,9 @@ export async function processInboundReply(
           amount: formatMoney(first.amountMinor - first.paidMinor > 0n ? first.amountMinor - first.paidMinor : 0n, normalizeCurrencyCode(setup.tenant.settings?.currency), { locale: "ar" }),
           due_date: first.dueOn,
         });
+        receiptAskMessageId = uuidv7();
         await tx.insert(messages).values({
+          id: receiptAskMessageId,
           tenantId, debtorId: debtor.id, invoiceId: first.id, direction: "out",
           channel: "whatsapp", provider: "whatsapp", templateKey: "invoice_overdue",
           bodyText: receiptAskBody, status: "queued",
@@ -196,6 +232,7 @@ export async function processInboundReply(
       },
       needPlanInvoices,
       receiptAskBody,
+      receiptAskMessageId,
     };
   });
   if (txResult.needPlanInvoices && txResult.outcome.promisedDate) {
@@ -206,10 +243,28 @@ export async function processInboundReply(
   }
   if (txResult.receiptAskBody) {
     try {
-      await deps.engine.providers.whatsapp.sendText({
+      const override = resolveTenantWhatsappOverride(setup.tenant.settings, deps.engine.sessionSecret);
+      const sent = await deps.engine.providers.whatsapp.sendText({
         toE164: setup.debtor.phoneE164, body: txResult.receiptAskBody, idempotencyKey: `receipt-ask:${input.messageId}`,
+        ...(override ? { override } : {}),
       });
-    } catch { /* recorded; send failure never undoes the classification */ }
+      if (txResult.receiptAskMessageId) {
+        await withTenant(app, tenantId, (tx) =>
+          tx.update(messages).set({
+            status: "sent",
+            ...(sent?.providerMessageId ? { providerMessageId: sent.providerMessageId } : {}),
+            updatedAt: new Date(),
+          }).where(eq(messages.id, txResult.receiptAskMessageId!)),
+        ).catch(() => {});
+      }
+    } catch {
+      /* recorded; send failure never undoes the classification */
+      if (txResult.receiptAskMessageId) {
+        await withTenant(app, tenantId, (tx) =>
+          tx.update(messages).set({ status: "failed", updatedAt: new Date() }).where(eq(messages.id, txResult.receiptAskMessageId!)),
+        ).catch(() => {});
+      }
+    }
   }
   if (txResult.outcome.action === "opt_out") {
     await applyOptOut(deps.engine, tenantId, setup.debtor.id, now, "llm");

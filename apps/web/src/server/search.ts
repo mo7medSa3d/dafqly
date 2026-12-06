@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import type { Db } from "@tahseel/db";
-import { likePattern } from "@tahseel/core";
+import { likePattern, normalizeCurrencyCode } from "@tahseel/core";
 import { withTenant } from "@tahseel/db";
-import { auditLog, cheques, debtors, invoices } from "@tahseel/db/schema";
+import { auditLog, cheques, debtors, invoices, tenants } from "@tahseel/db/schema";
 
 interface SearchDebtorResult {
   id: string;
@@ -27,6 +27,7 @@ interface SearchChequeResult {
   number: string;
   bank: string;
   amountMinor: string;
+  currency: string;
   dueDate: string;
   status: string;
 }
@@ -44,7 +45,8 @@ export async function globalSearch(app: Db, tenantId: string, query: string): Pr
   const pattern = likePattern(q);
 
   return withTenant(app, tenantId, async (tx) => {
-    const [debtorRows, invoiceRows, chequeRows] = await Promise.all([
+    const [tenantRow, debtorRows, invoiceRows, chequeRows] = await Promise.all([
+      tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)).limit(1),
       tx
         .select({
           id: debtors.id,
@@ -94,10 +96,12 @@ export async function globalSearch(app: Db, tenantId: string, query: string): Pr
           number: cheques.number,
           bank: cheques.bank,
           amountMinor: cheques.amountMinor,
+          invoiceCurrency: invoices.currency,
           dueDate: cheques.dueDate,
           status: cheques.status,
         })
         .from(cheques)
+        .leftJoin(invoices, eq(invoices.id, cheques.invoiceId))
         .where(
           and(
             eq(cheques.tenantId, tenantId),
@@ -111,15 +115,17 @@ export async function globalSearch(app: Db, tenantId: string, query: string): Pr
         .limit(4),
     ]);
 
+    const defaultCurrency = normalizeCurrencyCode(tenantRow[0]?.settings?.currency);
     return {
       debtors: debtorRows,
       invoices: invoiceRows.map((inv) => ({
         ...inv,
         amountMinor: String(inv.amountMinor),
       })),
-      cheques: chequeRows.map((chq) => ({
+      cheques: chequeRows.map(({ invoiceCurrency, ...chq }) => ({
         ...chq,
         amountMinor: String(chq.amountMinor),
+        currency: invoiceCurrency ?? defaultCurrency,
       })),
     };
   });

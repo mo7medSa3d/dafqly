@@ -445,6 +445,22 @@ d("M4 AI services (F6/F7/F8)", () => {
     expect(row!.optedOutAt).not.toBeNull();
   });
 
+  it("F8: routes inbound reply to human_inbox cleanly and idempotently when LLM fails", async () => {
+    const debtor = await createDebtor(app(), tenantA, user.id, { displayName: "سقوط ذكاء", phone: "01055551234" });
+    const msgId = await inboundMessage(tenantA, debtor.id, "محتاج مهلة ليوم الأحد");
+    const failingLlm = Object.assign(Object.create(Object.getPrototypeOf(llm)), llm, {
+      classifyReply: async () => { throw new Error("AI_GLOBAL_BUDGET_EXCEEDED"); },
+    });
+    const out = await processInboundReply(app(), tenantA, { llm: failingLlm, engine }, {
+      messageId: msgId, debtorId: debtor.id, text: "محتاج مهلة ليوم الأحد",
+    }, new Date("2026-11-09T08:00:00Z"));
+    expect(out).toMatchObject({ resolvedBy: "human", action: "human_inbox" });
+    const retried = await processInboundReply(app(), tenantA, { llm: failingLlm, engine }, {
+      messageId: msgId, debtorId: debtor.id, text: "محتاج مهلة ليوم الأحد",
+    }, new Date("2026-11-09T08:00:00Z"));
+    expect(retried.intentId).toBe(out.intentId);
+  });
+
   it("AI Workspace: mapWorkspaceHeaders logs audit entry and maps Egyptian accounting headers", async () => {
     const res = await mapWorkspaceHeaders(app(), tenantA, user.id, {
       headers: ["اسم العميل", "تليفون التواصل", "المبلغ المطلوب سداده", "ميعاد الاستحقاق"],

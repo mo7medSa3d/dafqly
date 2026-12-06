@@ -1,6 +1,6 @@
 "use client";
 
-import { cn, todayIso, toSafeLocalePath } from "@/lib/utils";
+import { cn, copyTextSafe, todayIso, toSafeLocalePath } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
 import { buttonVariants } from "@/components/ui/button";
 import { inputVariants } from "@/components/ui/input";
@@ -237,6 +237,7 @@ export function AiCopilotDrawer({
   const [composerMode, setComposerMode] = useState<ComposerMode>(initialMode);
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
   // Pop-up Window state (Compact vs. Expanded vs. Minimized Pill)
   const [isExpanded, setIsExpanded] = useState(false);
@@ -372,11 +373,10 @@ export function AiCopilotDrawer({
   };
 
   const handleCopyMessage = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedMsgId(id);
       setTimeout(() => setCopiedMsgId(null), 1500);
-    } catch { /* ignore */ }
+    }
   };
 
   const startNewConversation = () => {
@@ -427,6 +427,7 @@ export function AiCopilotDrawer({
   // Single-fetch overview per open session (no redundant re-fetches when switching selectedDebtorId)
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
+    setOverviewError(null);
     try {
       const data = await trpc.intelligence.overview.query({ syncNotifications: false });
       const typed = data as OverviewPayload;
@@ -443,11 +444,11 @@ export function AiCopilotDrawer({
         return firstOpen ? firstOpen.debtorId : "";
       });
     } catch {
-      // Keep UI graceful on error
+      setOverviewError(isEn ? "Could not load briefing right now." : "تعذر تحميل الملخص الآن.");
     } finally {
       setLoadingOverview(false);
     }
-  }, []);
+  }, [isEn]);
 
   useEffect(() => {
     if (isOpen && !overview) {
@@ -642,12 +643,9 @@ export function AiCopilotDrawer({
 
   const handleCopyDraft = async () => {
     if (!draftText) return;
-    try {
-      await navigator.clipboard.writeText(draftText);
+    if (await copyTextSafe(draftText)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignore clipboard failures in restricted browsers
     }
   };
 
@@ -1159,6 +1157,17 @@ export function AiCopilotDrawer({
                   )}
                 </div>
               </>
+            ) : overviewError ? (
+              <div className="rounded-xl border border-danger/25 bg-danger-bg/60 p-4 text-center">
+                <p className="text-xs font-medium text-danger">{overviewError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-2.5")}
+                >
+                  {isEn ? "Retry" : "إعادة المحاولة"}
+                </button>
+              </div>
             ) : null}
           </div>
         )}
@@ -1600,7 +1609,18 @@ export function AiCopilotDrawer({
                         isUser ? message.content : <CopilotMessageBody content={message.content} />
                       ) : isStreamingThis ? (
                         <span className="ai-dots py-1" aria-label={isEn ? "Generating" : "جارٍ الكتابة"}><i /><i /><i /></span>
-                      ) : null}
+                      ) : overviewError ? (
+              <div className="rounded-xl border border-danger/25 bg-danger-bg/60 p-4 text-center">
+                <p className="text-xs font-medium text-danger">{overviewError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-2.5")}
+                >
+                  {isEn ? "Retry" : "إعادة المحاولة"}
+                </button>
+              </div>
+            ) : null}
                     </div>
                     {!isUser && message.content && !isStreamingThis && (
                       <button
@@ -1654,7 +1674,18 @@ export function AiCopilotDrawer({
                                       ? (isEn ? "AI provider error" : "خطأ في مزود الذكاء")
                                       : (isEn ? "Empty AI response" : "استجابة فارغة")}
                             </span>
-                          ) : null}
+                          ) : overviewError ? (
+              <div className="rounded-xl border border-danger/25 bg-danger-bg/60 p-4 text-center">
+                <p className="text-xs font-medium text-danger">{overviewError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-2.5")}
+                >
+                  {isEn ? "Retry" : "إعادة المحاولة"}
+                </button>
+              </div>
+            ) : null}
                         </span>
                       </span>
                       <div className="flex flex-col gap-1">

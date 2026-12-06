@@ -8,5 +8,6 @@ export default defineConfig({
     // no-duplicate invariant holds — same 30s as the web config.
     testTimeout: 30000,
     hookTimeout: 60000,
+    fileParallelism: false,
   },
 });

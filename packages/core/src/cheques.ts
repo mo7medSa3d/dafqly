@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { coerceAmountMinor } from "./ai";
 import { addDaysIso } from "./invoices";
+import { normalizeCurrencyCode } from "./money";
 
 /**
  * Cheque domain logic (BUILD_PLAN F9, §5): the explicit status machine,
@@ -106,14 +107,18 @@ export function groupChequesByWeek<T extends { dueDate: string; id: string }>(ch
  * (hard rule 4); invalid output parses to null and the merchant types the
  * cheque by hand.
  */
-const chequeAmountMinorField = z.union([z.number(), z.string()]).transform((v, ctx) => {
-  const minor = coerceAmountMinor(v);
-  if (minor === null || minor <= 0) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "amount_minor must be a positive readable amount" });
-    return z.NEVER;
-  }
-  return minor;
-});
+function chequeAmountMinorFieldForCurrency(currency: string = "EGP") {
+  const code = normalizeCurrencyCode(currency);
+  return z.union([z.number(), z.string()]).transform((v, ctx) => {
+    const minor = coerceAmountMinor(v, code);
+    if (minor === null || minor <= 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `amount_minor must be a positive readable ${code} amount` });
+      return z.NEVER;
+    }
+    return minor;
+  });
+}
+const chequeAmountMinorField = chequeAmountMinorFieldForCurrency("EGP");
 
 function isValidChequeDate(iso: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -138,7 +143,11 @@ const chequeExtractionSchema = z.object({
 });
 export type ChequeExtraction = z.infer<typeof chequeExtractionSchema>;
 
-export function parseChequeExtraction(input: unknown): ChequeExtraction | null {
-  const parsed = chequeExtractionSchema.safeParse(input);
+export function parseChequeExtraction(input: unknown, currency: string = "EGP"): ChequeExtraction | null {
+  const code = normalizeCurrencyCode(currency);
+  const schema = code === "EGP"
+    ? chequeExtractionSchema
+    : chequeExtractionSchema.extend({ amount_minor: chequeAmountMinorFieldForCurrency(code).nullable() });
+  const parsed = schema.safeParse(input);
   return parsed.success ? parsed.data : null;
 }

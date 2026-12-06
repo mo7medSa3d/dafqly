@@ -1,14 +1,15 @@
 import { and, asc, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import {
-  auditLog, debtors, invoices, messages, optOuts, plans, reminders, statementLinks, tenants, usageLedger,
+  auditLog, chequeAlerts, cheques, debtors, invoices, messages, optOuts, plans, reminders, statementLinks, tenants, usageLedger,
   withTenant, type Db, type TenantSettings,
 } from "@tahseel/db";
 import { createDecipheriv, createHash } from "node:crypto";
 import {
   planReminders, groupDueReminders, classifyProviderError, backoffDelayMs, isOptOutText, evaluateQualityGuard,
   normalizeEgPhone, formatCurrencyMinor, isInQuietHours, nextAllowedSlot, localDateOf, safeTimezone, zonedTimeToUtc, quotaStatus,
+  dueAlertKind,
   STATEMENT_DEFAULT_EXPIRY_DAYS,
-  DEFAULT_WEEKLY_CAP, MAX_SEND_ATTEMPTS, type PlanPolicy,
+  DEFAULT_WEEKLY_CAP, MAX_SEND_ATTEMPTS, type PlanPolicy, type ChequeAlertKind,
 } from "@tahseel/core";
 import { generateStatementToken } from "@tahseel/core/payments-crypto";
 import {
@@ -199,7 +200,10 @@ export async function planForInvoice(deps: EngineDeps, tenantId: string, invoice
       }
     }
     for (const row of existing) {
-      if (row.status === "scheduled" && !wantedKeys.has(`${row.stepKey}|${row.channel}`)) {
+      // Preserve owner-approved AI reminders while the invoice still has planned steps;
+      // when the invoice is no longer collectible (steps.length === 0), cancel them too.
+      const keepCustomAi = steps.length > 0 && row.stepKey.startsWith("ai_");
+      if (row.status === "scheduled" && !keepCustomAi && !wantedKeys.has(`${row.stepKey}|${row.channel}`)) {
         await tx.update(reminders).set({ status: "cancelled", skipReason: "superseded", updatedAt: now })
           .where(eq(reminders.id, row.id));
         await audit(tx, tenantId, "reminder.cancelled", "reminder", row.id, { reason: "superseded" });
@@ -857,6 +861,60 @@ export async function resumeReminders(deps: EngineDeps, tenantId: string, debtor
   // callers never receive a success response while background writes race.
   for (const invoiceId of invoiceIds) await planForInvoice(deps, tenantId, invoiceId, now);
   return { resumed: true, plannedInvoices: invoiceIds.length };
+}
+
+export interface ChequeAlertRowView { id: string; chequeId: string; alertKind: ChequeAlertKind; alertDate: string }
+
+/** Idempotent F9 cheque due alert generation for one tenant. */
+export async function runChequeAlertsForTenant(app: Db, tenantId: string, todayIso: string): Promise<ChequeAlertRowView[]> {
+  return withTenant(app, tenantId, async (tx) => {
+    const rows = await tx.select().from(cheques).where(eq(cheques.tenantId, tenantId));
+    const candidates = rows
+      .map((cheque) => ({ cheque, kind: dueAlertKind({ dueDate: cheque.dueDate, status: cheque.status }, todayIso) }))
+      .filter((x): x is { cheque: typeof rows[number]; kind: ChequeAlertKind } => x.kind !== null);
+    if (candidates.length === 0) return [];
+    const inserted = await tx.insert(chequeAlerts).values(
+      candidates.map(({ cheque, kind }) => ({ tenantId, chequeId: cheque.id, alertKind: kind, alertDate: todayIso })),
+    ).onConflictDoNothing().returning();
+    if (inserted.length === 0) return [];
+    const byChequeId = new Map(candidates.map((c) => [c.cheque.id, c]));
+    await tx.insert(auditLog).values(
+      inserted.map((row) => {
+        const c = byChequeId.get(row.chequeId)!;
+        return {
+          tenantId,
+          actorUserId: null,
+          action: "cheque.alert",
+          entity: "cheque",
+          entityId: row.chequeId,
+          before: null,
+          after: { alertKind: c.kind, direction: c.cheque.direction, dueDate: c.cheque.dueDate } as never,
+        };
+      }),
+    );
+    return inserted.map((row) => ({
+      id: row.id,
+      chequeId: row.chequeId,
+      alertKind: row.alertKind as ChequeAlertKind,
+      alertDate: row.alertDate,
+    }));
+  });
+}
+
+/** Generate due-in-3-days / due-today cheque alerts across all active tenants. */
+export async function runChequeAlertsAllTenants(
+  deps: EngineDeps, now: Date, options?: { tenantId?: string },
+): Promise<number> {
+  const tenantRows = options?.tenantId
+    ? await deps.owner.select({ id: tenants.id, timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, options.tenantId))
+    : await deps.owner.select({ id: tenants.id, timezone: tenants.timezone }).from(tenants);
+  let total = 0;
+  for (const tenant of tenantRows) {
+    const todayIso = localDateOf(now, safeTimezone(tenant.timezone));
+    const created = await runChequeAlertsForTenant(deps.app, tenant.id, todayIso);
+    total += created.length;
+  }
+  return total;
 }
 
 export { isOptOutText };

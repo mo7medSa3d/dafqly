@@ -4,7 +4,7 @@ import { AppError } from "@tahseel/core";
 import { z } from "zod";
 import { auth, emailVerificationEnabled } from "./auth";
 import { appDb, ownerDb } from "./db";
-import { listTenantsForUser, todayInTimezone } from "./services";
+import { ACTIVE_TENANT_COOKIE, listTenantsForUser, parseCookieValue, pickActiveTenant, todayInTimezone } from "./services";
 import { withAiTenantContext } from "./ai-budget";
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -88,10 +88,11 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
 
-/** Resolves the caller's tenant (M0: the user's first membership; multi-tenant switching is a later UX). */
+/** Resolves the caller's active tenant from x-tenant-id header / tahseel_tenant cookie, falling back to first membership. */
 export const tenantProcedure = protectedProcedure.use(async ({ ctx, next }) => {
   const mine = await listTenantsForUser(ctx.ownerDb, ctx.user.id);
-  const first = mine[0];
+  const requested = ctx.headers.get("x-tenant-id") ?? parseCookieValue(ctx.headers.get("cookie"), ACTIVE_TENANT_COOKIE);
+  const first = pickActiveTenant(mine, requested);
   if (!first) throw new TRPCError({ code: "FORBIDDEN", message: "NO_TENANT: complete onboarding first" });
   const tenantMeta = {
     today: todayInTimezone(first.timezone ?? "Africa/Cairo"),

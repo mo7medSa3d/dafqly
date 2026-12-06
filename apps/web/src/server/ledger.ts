@@ -612,6 +612,7 @@ async function reconcileAcceptedPromises(tx: Db, tenantId: string, debtorId: str
     amountMinor: paymentAllocations.amountMinor,
     currency: invoices.currency,
     method: payments.method,
+    source: payments.source,
     createdAt: payments.createdAt,
     updatedAt: payments.updatedAt,
   })
@@ -629,7 +630,7 @@ async function reconcileAcceptedPromises(tx: Db, tenantId: string, debtorId: str
     const byCurrency = new Map<string, bigint>();
     for (const a of confirmedAllocs) {
       if (promise.invoiceId && a.invoiceId !== promise.invoiceId) continue;
-      if (a.createdAt < acceptedAt && !(a.method === "cheque" && a.updatedAt >= acceptedAt)) continue;
+      if (a.createdAt < acceptedAt && !((a.method === "cheque" || a.source === "receipt_ai") && a.updatedAt >= acceptedAt)) continue;
       byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0n) + a.amountMinor);
     }
     const isCovered = promise.invoiceId
@@ -901,13 +902,13 @@ export async function getDebtorTimeline(app: Db, tenantId: string, debtorId: str
       events.push({
         id: `invoice-${inv.id}`, kind: "invoice", at: `${inv.issuedOn}T00:00:00.000Z`,
         summary: inv.reference ? `Invoice ${inv.reference}` : "Invoice",
-        amountMinor: inv.amountMinor.toString(), status: inv.status,
+        amountMinor: inv.amountMinor.toString(), currency: inv.currency, status: inv.status,
       });
     }
     for (const p of pays) {
       events.push({
         id: `payment-${p.id}`, kind: "payment", at: `${p.receivedOn}T00:00:00.000Z`,
-        summary: `Payment (${p.method})`, amountMinor: p.amountMinor.toString(), status: p.status,
+        summary: `Payment (${p.method})`, amountMinor: p.amountMinor.toString(), currency: p.currency, status: p.status,
       });
     }
     for (const m of msgs) {

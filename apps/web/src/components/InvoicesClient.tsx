@@ -139,16 +139,22 @@ export function InvoicesClient({ businessName, initialOverdueOnly = false }: { b
 
   async function onSaveEdit(id: string) {
     if (busy) return;
+    const inv = items.find((x) => x.id === id);
+    const isTerminal = inv ? ["paid", "cancelled", "written_off"].includes(inv.status) : false;
     setBusy(true);
     setActionError(null);
     try {
-      await trpc.invoices.update.mutate({
-        id,
-        reference: editForm.reference.trim() || null,
-        description: editForm.description.trim() || null,
-        amount: editForm.amount.trim() || undefined,
-        dueOn: editForm.dueOn || undefined,
-      });
+      await trpc.invoices.update.mutate(
+        isTerminal
+          ? { id, description: editForm.description.trim() || null }
+          : {
+              id,
+              reference: editForm.reference.trim() || null,
+              description: editForm.description.trim() || null,
+              amount: editForm.amount.trim() || undefined,
+              dueOn: editForm.dueOn || undefined,
+            },
+      );
       setEditingId(null);
       await load();
     } catch (err: unknown) {
@@ -535,17 +541,19 @@ export function InvoicesClient({ businessName, initialOverdueOnly = false }: { b
                     </td>
                   </tr>
 
-                  {editingId === i.id && (
+                  {editingId === i.id && (() => {
+                    const isTerminal = ["paid", "cancelled", "written_off"].includes(i.status);
+                    return (
                     <tr className="bg-callout/60">
                       <td colSpan={5} className="p-3.5">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                          <input className={cn(inputCls, "min-w-0")} placeholder={t("reference")} value={editForm.reference} onChange={(e) => setEditForm((f) => ({ ...f, reference: e.target.value }))} />
+                          <input disabled={isTerminal} className={cn(inputCls, "min-w-0")} placeholder={t("reference")} value={editForm.reference} onChange={(e) => setEditForm((f) => ({ ...f, reference: e.target.value }))} />
                           <input className={cn(inputCls, "min-w-0")} placeholder={t("description")} value={editForm.description} onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))} />
-                          <input className={cn(inputCls, "min-w-0")} dir="ltr" inputMode="decimal" placeholder={t("amount")} value={editForm.amount} onChange={(e) => setEditForm((f) => ({ ...f, amount: e.target.value }))} />
+                          <input disabled={isTerminal} className={cn(inputCls, "min-w-0")} dir="ltr" inputMode="decimal" placeholder={t("amount")} value={editForm.amount} onChange={(e) => setEditForm((f) => ({ ...f, amount: e.target.value }))} />
                           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1">
-                            <input type="date" className={cn(inputCls, "min-w-[130px] flex-1")} dir="ltr" value={editForm.dueOn} onChange={(e) => setEditForm((f) => ({ ...f, dueOn: e.target.value }))} />
+                            <input disabled={isTerminal} type="date" className={cn(inputCls, "min-w-[130px] flex-1")} dir="ltr" value={editForm.dueOn} onChange={(e) => setEditForm((f) => ({ ...f, dueOn: e.target.value }))} />
                             <div className="flex shrink-0 items-center gap-2">
-                              <button type="button" disabled={busy || editForm.amount.trim() === ""} aria-busy={busy} onClick={() => void onSaveEdit(i.id)} className={btnSmall}>
+                              <button type="button" disabled={busy || (!isTerminal && editForm.amount.trim() === "")} aria-busy={busy} onClick={() => void onSaveEdit(i.id)} className={btnSmall}>
                                 <Check size={14} strokeWidth={2.5} aria-hidden /> {tc("save")}
                               </button>
                               <button type="button" onClick={() => setEditingId(null)} className={btnSmall}>
@@ -556,7 +564,8 @@ export function InvoicesClient({ businessName, initialOverdueOnly = false }: { b
                         </div>
                       </td>
                     </tr>
-                  )}
+                    );
+                  })()}
                 </Fragment>
               ))}
             </tbody>

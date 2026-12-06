@@ -3,8 +3,9 @@ import { TRPCError } from "@trpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { decodeCursor, encodeCursor, type InvoiceStatus } from "@tahseel/core";
 import { decodeBase64Upload, MAX_UPLOAD_BASE64_CHARS } from "@tahseel/core/files-crypto";
-import { debtors, invoices, reminders, withTenant } from "@tahseel/db";
-import { applyOptOut, dispatchDue, planForTenant, resumeReminders } from "@tahseel/reminders";
+import { debtors, invoices, reminders, tenants, withTenant } from "@tahseel/db";
+import { applyOptOut, dispatchDue, planForTenant, resolveTenantWhatsappOverride, resumeReminders } from "@tahseel/reminders";
+import { env } from "./env";
 import { router, publicProcedure, protectedProcedure, tenantProcedure, ownerProcedure } from "./trpc";
 import { withAiTenantContext } from "./ai-budget";
 import { auth } from "./auth";
@@ -371,17 +372,23 @@ export const appRouter = router({
         mime: z.string().trim().min(3).max(80),
         contentBase64: z.string().min(4).max(MAX_UPLOAD_BASE64_CHARS),
       }))
-      .mutation(async ({ ctx, input }) => withAiTenantContext(ctx.tenantId, () => {
+      .mutation(async ({ ctx, input }) => withAiTenantContext(ctx.tenantId, async () => {
         const ai = aiDeps();
         const deps = engineDeps();
+        const tenantRow = await withTenant(ctx.appDb, ctx.tenantId, async (tx) => {
+          const [row] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, ctx.tenantId));
+          return row ?? null;
+        });
+        const override = resolveTenantWhatsappOverride(tenantRow?.settings, env().SESSION_SECRET);
         return processReceiptImage(ctx.appDb, ctx.tenantId, ctx.user.id, {
           llm: ai.llm, storage: ai.storage,
           notifyText: (toE164, body, idempotencyKey) =>
-            deps.providers.whatsapp.sendText({ toE164, body, idempotencyKey }).then(() => undefined),
+            deps.providers.whatsapp.sendText({ toE164, body, idempotencyKey, ...(override ? { override } : {}) }),
         }, {
           debtorId: input.debtorId,
           bytes: decodeBase64Upload(input.contentBase64),
           mime: input.mime,
+          currency: ctx.tenantMeta.currency,
         });
       })),
     listClaims: tenantProcedure.query(async ({ ctx }) => listReceiptClaims(ctx.appDb, ctx.tenantId)),
@@ -427,7 +434,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => withAiTenantContext(ctx.tenantId, () => {
         const ai = aiDeps();
         return extractChequePhoto(ctx.appDb, ctx.tenantId, ctx.user.id, { llm: ai.llm, storage: ai.storage }, {
-          bytes: decodeBase64Upload(input.contentBase64), mime: input.mime,
+          bytes: decodeBase64Upload(input.contentBase64), mime: input.mime, currency: ctx.tenantMeta.currency,
         });
       })),
   },

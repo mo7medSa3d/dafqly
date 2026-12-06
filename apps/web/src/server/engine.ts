@@ -19,7 +19,7 @@ import { budgetedLlmProvider } from "./ai-budget";
 let engineSingleton: EngineDeps | null = null;
 export function engineDeps(): EngineDeps {
   const e = env();
-  if (engineSingleton && e.NODE_ENV !== "test") return engineSingleton;
+  if (engineSingleton && e.NODE_ENV !== "test") return { ...engineSingleton };
   const built = createEngineDeps({
     app: appDb(),
     owner: ownerDb(),
@@ -31,7 +31,7 @@ export function engineDeps(): EngineDeps {
     sessionSecret: e.SESSION_SECRET,
   });
   if (e.NODE_ENV !== "test") engineSingleton = built;
-  return built;
+  return { ...built };
 }
 
 // ------------------------------------------------------------ BullMQ / Redis
@@ -104,7 +104,12 @@ async function enqueueOrFallback(
   const queues = await getQueues();
   if (queues) {
     try {
-      await queues.planner.add(jobName, data, { removeOnComplete: 50, removeOnFail: 50 });
+      await queues.planner.add(jobName, data, {
+        removeOnComplete: 50,
+        removeOnFail: 50,
+        attempts: 3,
+        backoff: { type: "exponential", delay: 5000 },
+      });
       return;
     } catch (err) {
       console.warn("[engine] BullMQ enqueue failed; closing stale Redis state and falling back", err);

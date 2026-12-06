@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { formatMoney, getCurrencySymbol, normalizeCurrencyCode, parseMoney } from "@tahseel/core";
-import { cn, todayIso } from "@/lib/utils";
+import { cn, copyTextSafe, todayIso } from "@/lib/utils";
 import { toSafeBigInt } from "@/lib/format";
 import { inputVariants } from "@/components/ui/input";
 import { Bank, Check, CheckCircle, CloudArrowUp, Copy, LockKey, SpinnerGap } from "@/components/ui/solid-icons";
@@ -50,7 +50,7 @@ export interface StatementDataView {
   }[];
 }
 
-const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
 
 export function StatementClient({ token, initial }: { token: string; initial: StatementDataView }) {
   const [data, setData] = useState(initial);
@@ -130,30 +130,7 @@ export function StatementClient({ token, initial }: { token: string; initial: St
 
   async function onCopyInstructions() {
     if (!data.paymentInstructions) return;
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(data.paymentInstructions);
-        ok = true;
-      }
-    } catch {
-      // Fallback below for restricted mobile webviews
-    }
-    if (!ok) {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = data.paymentInstructions;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        // Clipboard blocked by browser policy
-      }
-    }
-    if (ok) {
+    if (await copyTextSafe(data.paymentInstructions)) {
       setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
@@ -386,7 +363,7 @@ export function StatementClient({ token, initial }: { token: string; initial: St
               <span>{uploading ? t("receiptUploading") : t("receiptAction")}</span>
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept="image/*"
                 disabled={uploading}
                 onChange={(e) => void onUploadReceipt(e)}
                 className="sr-only"

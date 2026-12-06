@@ -1,23 +1,14 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { auth } from "@/server/auth";
-import { runtimeModeFlags } from "@/server/env";
-import { ownerDb } from "@/server/db";
-import { listTenantsForUser } from "@/server/services";
+import { requireWorkspaceContext } from "@/server/workspace-page";
 import { AppShell } from "@/components/AppShell";
 import { SettingsClient } from "@/components/SettingsClient";
 
 export default async function SettingsPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user) redirect(`/${locale}/login`);
-  const mine = await listTenantsForUser(ownerDb(), session.user.id);
-  const tenant = mine[0];
-  if (!tenant) redirect(`/${locale}/onboarding`);
+  const { role, shellProps } = await requireWorkspaceContext(locale);
 
   return (
-    <AppShell locale={locale} demoMode={runtimeModeFlags()} digits="latin" businessName={tenant.businessNameAr} currency={tenant.settings?.currency ?? "EGP"} testId="settings">
-      <SettingsClient locale={locale} />
+    <AppShell {...shellProps} testId="settings">
+      <SettingsClient locale={locale} role={role} />
     </AppShell>
   );
 }

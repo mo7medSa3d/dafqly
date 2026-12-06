@@ -11,7 +11,7 @@ import { btnGhost, btnPrimary, inputCls, labelCls } from "./ui";
 import { OnboardingIllustration } from "./illustrations";
 
 /** Tenant onboarding wizard (BUILD_PLAN F0): business → schedule policy → tone + consent. */
-export function OnboardingWizard() {
+export function OnboardingWizard({ initialPlan }: { initialPlan?: string } = {}) {
   const t = useTranslations("onboarding");
   const tc = useTranslations("common");
   const locale = useLocale();
@@ -76,14 +76,17 @@ export function OnboardingWizard() {
     setBusy(true);
     setError(null);
     try {
-      await trpc.tenant.create.mutate({
+      const created = await trpc.tenant.create.mutate({
         businessNameAr: businessNameAr.trim(),
         businessNameEn: businessNameEn.trim() || undefined,
         currency,
         timezone, quietStart, quietEnd, fridayMorningSkip, defaultTermsDays, tone,
         consent: true,
       });
-      router.push(`/${locale}/dashboard`);
+      if (created?.tenantId) {
+        document.cookie = `tahseel_tenant=${encodeURIComponent(created.tenantId)}; path=/; max-age=31536000; samesite=lax`;
+      }
+      router.push(initialPlan ? `/${locale}/billing?plan=${encodeURIComponent(initialPlan)}` : `/${locale}/dashboard`);
       router.refresh();
     } catch {
       setBusy(false);

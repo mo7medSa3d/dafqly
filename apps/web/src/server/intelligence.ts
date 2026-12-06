@@ -372,6 +372,7 @@ export async function getDebtorIntelligence(
       tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)).limit(1),
     ]);
 
+    const displayCurrency = normalizeCurrencyCode(tenantRow?.[0]?.settings?.currency);
     return toView(
       scoreDebtorIntelligence({
         debtor: {
@@ -382,12 +383,12 @@ export async function getDebtorIntelligence(
           optedOut: optRow.length > 0,
           riskFlag: debtor.riskFlag,
         },
-        invoices: invRows,
+        invoices: invRows.filter((i) => i.currency === displayCurrency),
         cheques: chqRows,
         openDisputesCount: dispRows.length,
         pendingClaimsCount: claimRows.length,
         todayIso,
-        currency: normalizeCurrencyCode(tenantRow?.[0]?.settings?.currency),
+        currency: displayCurrency,
       }),
     );
   });
@@ -707,7 +708,7 @@ function buildCopilotSystemPrompt(ctx: {
     ctx.locale === "en"
       ? "- Reply in the language of the user's latest message; default to crisp executive English."
       : "- Reply in the language of the user's latest message; default to crisp, natural business Arabic.",
-    `- Tool money values are integers in minor units (e.g. cents): divide by 100 and format with ${ctx.currency} (or the item's own currency). Never expose raw minor units or internal IDs.`,
+    `- Tool money values are integers in minor units: divide by currency minor units (100 for EGP/SAR/USD/AED/EUR, 1000 for KWD, 1 for JPY) and format with ${ctx.currency} (or the item's own currency). Never expose raw minor units or internal IDs.`,
     "- Forecasts are estimates, never guaranteed payments; note uncertainty when data is thin.",
     "",
     "SAFETY (non-negotiable)",
@@ -1205,10 +1206,10 @@ export async function askWorkspaceCopilot(
               }).strict().parse(rawArgs);
               const soon = new Date(`${todayIso}T00:00:00Z`); soon.setUTCDate(soon.getUTCDate() + 7);
               const soonIso = soon.toISOString().slice(0, 10);
-              const unpaid = inArray(invoices.status, ["open", "partially_paid", "disputed"]);
-              const filter = args.scope === "overdue" ? and(unpaid, lt(invoices.dueOn, todayIso))
-                : args.scope === "due_soon" ? and(inArray(invoices.status, ["open", "partially_paid"]), gte(invoices.dueOn, todayIso), lte(invoices.dueOn, soonIso))
-                : args.scope === "open" ? inArray(invoices.status, ["open", "partially_paid"])
+              const collectible = inArray(invoices.status, ["open", "partially_paid"]);
+              const filter = args.scope === "overdue" ? and(collectible, lt(invoices.dueOn, todayIso))
+                : args.scope === "due_soon" ? and(collectible, gte(invoices.dueOn, todayIso), lte(invoices.dueOn, soonIso))
+                : args.scope === "open" ? collectible
                 : args.scope === "disputed" ? eq(invoices.status, "disputed")
                 : eq(invoices.status, "paid");
               return withTenant(app, tenantId, async (tx) => {
@@ -1370,7 +1371,7 @@ export async function askWorkspaceCopilot(
               if (outstanding <= 0n) return { settled: true, debtorName: debtor.displayName, message: "No open balance." };
               const inv = await withTenant(app, tenantId, async (tx) => {
                 const [row] = await tx.select({ reference: invoices.reference, dueOn: invoices.dueOn, currency: invoices.currency })
-                  .from(invoices).where(and(eq(invoices.debtorId, args.debtorId), inArray(invoices.status, ["open", "partially_paid"])))
+                  .from(invoices).where(and(eq(invoices.debtorId, args.debtorId), eq(invoices.currency, tenantPolicy.currency), inArray(invoices.status, ["open", "partially_paid"])))
                   .orderBy(asc(invoices.dueOn)).limit(1);
                 return row;
               });

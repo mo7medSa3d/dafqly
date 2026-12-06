@@ -175,12 +175,12 @@ try {
     // Overpayments (unallocated confirmed payments) create the two credit
     // balances above: debtor #30 +25_000 EGP, debtor #31 +10_000 USD.
     let payN = 0;
-    const addPayment = async (debtorIdx: number, invoiceIdx: number, amount: bigint, status: "claimed" | "confirmed" | "rejected", method: "cash" | "instapay" | "bank" | "wallet" | "cheque" | "gateway" | "other", received: number, allocate: boolean, reversalOf?: string) => {
+    const addPayment = async (debtorIdx: number, invoiceIdx: number, amount: bigint, status: "claimed" | "confirmed" | "rejected", method: "cash" | "instapay" | "bank" | "wallet" | "cheque" | "gateway" | "other", received: number, allocate: boolean, reversalOf?: string, currencyOverride?: string) => {
       const idv = uuidv7();
       payN++;
       await tx.insert(payments).values({
         id: idv, tenantId, debtorId: d[debtorIdx]!, invoiceId: inv(invoiceIdx),
-        amountMinor: amount, currency: invCurrency[invoiceIdx]!, idempotencyKey: `stress-pay-${payN}`,
+        amountMinor: amount, currency: currencyOverride ?? invCurrency[invoiceIdx]!, idempotencyKey: `stress-pay-${payN}`,
         method, receivedOn: iso(received), status, source: "manual",
         reversalOf: reversalOf ?? null,
       });
@@ -191,11 +191,14 @@ try {
       }
       return idv;
     };
+    const clearedChequeInvIdx = 39; // statusPlan[39] is "paid", debtor 39 % 32 = 7
+    const invAmountAt = (i: number) => BigInt(75_000 + ((i * 137_000) % 1_900_000));
     for (let i = 0; i < 64; i++) {
+      if (i === clearedChequeInvIdx) continue;
       if (invStatus[i] === "paid" || invStatus[i] === "partially_paid") {
         const amount = invStatus[i] === "paid"
-          ? BigInt(75_000 + ((i * 137_000) % 1_900_000))
-          : BigInt(75_000 + ((i * 137_000) % 1_900_000)) / 2n;
+          ? invAmountAt(i)
+          : invAmountAt(i) / 2n;
         const methods = ["cash", "instapay", "bank", "wallet"] as const;
         await addPayment(invDebtor[i]!, i, amount, "confirmed", methods[i % 4]!, -3, true);
       }
@@ -208,7 +211,7 @@ try {
     const overpay30 = paidIdx30 >= 0 ? paidIdx30 : 30;
     const overpay31 = paidIdx31 >= 0 ? paidIdx31 : 31;
     await addPayment(30, overpay30, 25_000n, "confirmed", "instapay", -1, false);
-    await addPayment(31, overpay31, 10_000n, "confirmed", "bank", -1, false);
+    await addPayment(31, overpay31, 10_000n, "confirmed", "bank", -1, false, undefined, "USD");
     // One claimed + one rejected payment for inbox realism.
     await addPayment(0, 0, 50_000n, "claimed", "cash", -1, false);
     await addPayment(2, 2, 40_000n, "rejected", "cash", -2, false);
@@ -218,7 +221,8 @@ try {
     // deposited -> claimed cheque payment; cleared -> confirmed + allocation;
     // bounced -> confirmed + full reversal (mirrors the rich seed).
     const chequePayClaimed = await addPayment(4, 4, 150_000n, "claimed", "cheque", -1, false);
-    const chequePayCleared = await addPayment(7, 7, 200_000n, "confirmed", "cheque", -5, true);
+    const clearedAmt = invAmountAt(clearedChequeInvIdx);
+    const chequePayCleared = await addPayment(7, clearedChequeInvIdx, clearedAmt, "confirmed", "cheque", -5, true);
     const chequePayBounced = await addPayment(5, 5, 300_000n, "confirmed", "cheque", -10, true);
     const chequePayBounceReversal = uuidv7();
     await tx.insert(payments).values({
@@ -234,7 +238,7 @@ try {
     const chqDefs: Chq[] = [
       { debtor: 1, invoice: 1, number: "0099001", bank: "البنك الأهلي المصري", amount: 320_000n, issue: -30, due: -10, status: "held" },
       { debtor: 4, invoice: 4, number: "0099002", bank: "بنك مصر", amount: 150_000n, issue: -20, due: 5, status: "deposited", payment: chequePayClaimed },
-      { debtor: 7, invoice: 7, number: "0099003", bank: "البنك التجاري الدولي", amount: 200_000n, issue: -35, due: -5, status: "cleared", payment: chequePayCleared },
+      { debtor: 7, invoice: clearedChequeInvIdx, number: "0099003", bank: "البنك التجاري الدولي", amount: clearedAmt, issue: -35, due: -5, status: "cleared", payment: chequePayCleared },
       { debtor: 5, invoice: 5, number: "0099004", bank: "بنك القاهرة", amount: 300_000n, issue: -40, due: -10, status: "bounced", payment: chequePayBounced },
       { debtor: 8, invoice: 8, number: "0099005", bank: "البنك الأهلي المصري", amount: 88_000n, issue: -22, due: -2, status: "returned" },
       { debtor: 2, invoice: 2, number: "0099006", bank: "بنك الإسكندرية", amount: 100_000n, issue: -50, due: -40, status: "cancelled" },

@@ -209,7 +209,7 @@ export function ForecastArea({
   const con = weeks.map((w, i): [number, number] => [x(i), y(w.conservativeMinor)]);
   const line = smoothPath(exp);
   const area = `${line} L${x(weeks.length - 1)},${H - B} L${x(0)},${H - B} Z`;
-  const fmt = (n: number) => formatAmountOnly(BigInt(Math.round(n)), { digits: "latin" });
+  const fmt = (n: number) => formatAmountOnly(BigInt(Math.round(n)));
   const total = weeks.reduce((s, w) => s + w.expectedMinor, 0);
   const totalCon = weeks.reduce((s, w) => s + w.conservativeMinor, 0);
   const peak = weeks.reduce((b, w, i) => (w.expectedMinor > weeks[b]!.expectedMinor ? i : b), 0);
@@ -472,7 +472,7 @@ export function AgingDonut({ buckets }: { buckets: DonutItem[] }) {
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <p className="text-[11px] font-bold text-muted-foreground">{shown ? shown.label : isAr ? "الإجمالي" : "Total"}</p>
           <p className="tnum tabular-nums text-base font-extrabold text-card-foreground" dir="ltr">
-            {formatAmountOnly(BigInt(Math.round(shown ? shown.amountMinor : total)), { digits: "latin" })}
+            {formatAmountOnly(BigInt(Math.round(shown ? shown.amountMinor : total)))}
           </p>
           <p className="tnum tabular-nums text-[10px] font-semibold text-muted-foreground" dir="ltr">
             {shown && total ? formatPct(shown.amountMinor / total) : symbol}
@@ -569,7 +569,7 @@ export function RankedBars({ items }: { items: RankedItem[] }) {
               <InitialAvatar name={d.name} size={28} />
               <span className="min-w-0 flex-1 truncate text-sm font-bold">{d.name}</span>
               <span className="tnum tabular-nums text-sm font-extrabold text-foreground" dir="ltr">
-                {formatAmountOnly(BigInt(Math.round(d.amountMinor)), { digits: "latin" })} <span className="text-[11px] font-normal text-muted-foreground">{symbol}</span>
+                {formatAmountOnly(BigInt(Math.round(d.amountMinor)))} <span className="text-[11px] font-normal text-muted-foreground">{symbol}</span>
               </span>
             </span>
             <span className="h-1.5 overflow-hidden rounded-full bg-muted">

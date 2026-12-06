@@ -1,8 +1,8 @@
-import { withAdvisoryLock } from "@tahseel/db";
+import { reconcileStaleAiReservations, withAdvisoryLock } from "@tahseel/db";
 import type { Clock } from "@tahseel/providers";
 import {
   dispatchDue, planAllTenants, planForInvoice, planForTenant,
-  purgeOldWebhookPayloads, replayFailedWebhooks, type EngineDeps,
+  purgeOldWebhookPayloads, replayFailedWebhooks, runChequeAlertsAllTenants, type EngineDeps,
 } from "@tahseel/reminders";
 
 /**
@@ -107,16 +107,20 @@ export async function replayFailedWebhooksWithLock(
  */
 export async function processMaintenanceTick(deps: TickDeps): Promise<{
   webhookEvents: number; messages: number; replayedWebhooks: number; failedWebhooks: number;
-  replaySkippedLocked: boolean; at: string;
+  replaySkippedLocked: boolean; reapedAiReservations: number; chequeAlertsCreated: number; at: string;
 }> {
   const now = deps.clock.now();
   const purged = await purgeOldWebhookPayloads(deps.engine.owner, 90, now);
+  const reapedAiReservations = await reconcileStaleAiReservations(deps.engine.owner);
+  const chequeAlertsCreated = await runChequeAlertsAllTenants(deps.engine, now, { tenantId: deps.tenantId });
   const replayed = await replayFailedWebhooksWithLock(deps.engine, now);
   return {
     ...purged,
     replayedWebhooks: replayed.replayed,
     failedWebhooks: replayed.failed,
     replaySkippedLocked: replayed.skippedLocked,
+    reapedAiReservations,
+    chequeAlertsCreated,
     at: now.toISOString(),
   };
 }

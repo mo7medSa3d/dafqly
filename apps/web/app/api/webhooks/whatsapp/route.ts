@@ -128,10 +128,16 @@ export async function POST(req: Request): Promise<Response> {
       });
       const { bytes, mime } = await wa.downloadMedia(info.mediaId, { apiVersion, accessToken });
       await withAiTenantContext(info.tenantId, () =>
-        processReceiptImage(appDb(), info.tenantId, null, { llm: aiDeps().llm, storage: aiDeps().storage }, {
+        processReceiptImage(appDb(), info.tenantId, null, {
+          llm: aiDeps().llm,
+          storage: aiDeps().storage,
+          notifyText: (toE164, body, idempotencyKey) =>
+            deps.providers.whatsapp.sendText({ toE164, body, idempotencyKey, ...(override ? { override } : {}) }),
+        }, {
           debtorId: info.debtorId,
           bytes,
           mime,
+          currency: tenantRow?.settings?.currency,
         }),
       );
     } catch {

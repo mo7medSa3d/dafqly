@@ -1,5 +1,5 @@
 "use client";
-import { cn, todayIso } from "@/lib/utils";
+import { cn, copyTextSafe, todayIso } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { inputVariants } from "@/components/ui/input";
 import { useCallback, useEffect, useState } from "react";
@@ -26,33 +26,10 @@ interface Detail {
 }
 interface StatementLink { id: string; expiresAt: string; revokedAt: string | null; lastViewedAt: string | null; state: string }
 interface Dispute { id: string; invoiceId: string; raisedBy: string; reason: string; status: string; createdAt: string }
-interface TimelineEvent { id: string; kind: string; at: string; summary: string; amountMinor?: string; status?: string }
+interface TimelineEvent { id: string; kind: string; at: string; summary: string; amountMinor?: string; currency?: string; status?: string }
 
-
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch { /* fallback below */ }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-export function DebtorDetailClient({ debtorId, businessName }: { debtorId: string; businessName?: string }) {
+export function DebtorDetailClient({ debtorId, businessName, role = "owner" }: { debtorId: string; businessName?: string; role?: "owner" | "staff" }) {
+  const isOwner = role === "owner";
   const { currency: tenantCurrency, formatAmountOnly } = useCurrency();
   // F-06: amounts render in the tenant currency, not hardcoded EGP.
   const fmt = (minor: string, currency?: string) => formatAmountOnly(BigInt(minor), currency ? { currency } : undefined);
@@ -460,7 +437,7 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
               <PencilSimple size={17} aria-hidden />
               {tc.has("edit") ? tc("edit") : (isAr ? "تعديل" : "Edit")}
             </button>
-            {confirmDelete ? (
+            {isOwner && (confirmDelete ? (
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-status-overdue-fg/40 bg-status-overdue-bg/40 p-1">
                 <button
                   type="button"
@@ -486,7 +463,7 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
                 <Trash size={17} aria-hidden />
                 {t("delete")}
               </button>
-            )}
+            ))}
           </div>
         </div>
 
@@ -637,7 +614,7 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
                   <span data-testid="stmt-link-state" className="rounded bg-callout px-2.5 py-0.5 text-xs font-bold text-primary">{ts(l.state)}</span>
                   <span className="text-text-muted">{ts("expiresAt")}: <span className="tabular-nums" dir="ltr">{l.expiresAt.slice(0, 10)}</span></span>
                   <span className="text-text-muted">{ts("lastViewed")}: {l.lastViewedAt ? <span className="tabular-nums" dir="ltr">{l.lastViewedAt.slice(0, 10)}</span> : ts("neverViewed")}</span>
-                  {l.state === "valid" && (
+                  {isOwner && l.state === "valid" && (
                     <button type="button" data-testid="stmt-revoke" disabled={busy} onClick={() => void onRevokeStatement(l.id)} className={`${linkAction} ms-auto`}>{ts("revoke")}</button>
                   )}
                 </li>
@@ -653,7 +630,7 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
                   <div className="min-w-0 break-words">
                     <span className="font-bold">{ts(x.status)}</span> · {x.reason} · <span className="tabular-nums" dir="ltr">{x.createdAt.slice(0, 10)}</span>
                   </div>
-                  {x.status === "open" && (
+                  {isOwner && x.status === "open" && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -748,13 +725,13 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
                 />
                 {p.reversalOf && <span className="rounded bg-surface-muted px-2.5 py-0.5 text-xs font-bold">{tg("reversal")}</span>}
                 <span className="ms-auto flex flex-wrap items-center gap-3">
-                  {p.status === "claimed" && (
+                  {isOwner && p.status === "claimed" && (
                     <>
                       <button type="button" data-testid="claim-confirm" disabled={busy} onClick={() => void onConfirmClaim(p.id)} className={linkAction}>{tg("confirm")}</button>
                       <button type="button" data-testid="claim-reject" disabled={busy} onClick={() => void onRejectClaim(p.id)} className={linkAction}>{tg("reject")}</button>
                     </>
                   )}
-                  {p.status === "confirmed" && p.source === "gateway" && !p.reversalOf && BigInt(p.amountMinor) > 0n && (
+                  {isOwner && p.status === "confirmed" && p.source === "gateway" && !p.reversalOf && BigInt(p.amountMinor) > 0n && (
                     <>
                       <button type="button" data-testid="gw-refund" disabled={gwBusy} aria-busy={gwBusy} onClick={() => void onRefund(p.id)} className={linkAction}>{tg("refund")}</button>
                       <button
@@ -812,7 +789,7 @@ export function DebtorDetailClient({ debtorId, businessName }: { debtorId: strin
                   <span className="font-bold">{e.kind}</span>
                   {" · "}<span className="tabular-nums text-text-muted" dir="ltr">{e.at.slice(0, 10)}</span>
                   {" · "}{e.summary}
-                  {e.amountMinor && <> · <span className="tnum tabular-nums font-bold text-primary" dir="ltr">{fmt(e.amountMinor)}</span></>}
+                  {e.amountMinor && <> · <span className="tnum tabular-nums font-bold text-primary" dir="ltr">{fmt(e.amountMinor, e.currency)}</span></>}
                 </p>
               </li>
             );

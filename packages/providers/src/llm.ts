@@ -121,10 +121,10 @@ export async function executeAgentToolCall(args: {
 
 export interface OcrLlmProvider {
   extractLedgerPage(image: Uint8Array, mime: string, currency?: string): Promise<LlmCallResult<LedgerExtraction>>;
-  extractReceipt(image: Uint8Array, mime: string): Promise<LlmCallResult<ReceiptExtraction>>;
+  extractReceipt(image: Uint8Array, mime: string, fallbackCurrency?: string): Promise<LlmCallResult<ReceiptExtraction>>;
   classifyReply(text: string, context: ReplyContext): Promise<LlmCallResult<ReplyClassification>>;
   /** F9: cheque photo -> fields for a merchant-reviewed pre-filled form (a claim, never a registration). */
-  extractCheque(image: Uint8Array, mime: string): Promise<LlmCallResult<ChequeExtraction>>;
+  extractCheque(image: Uint8Array, mime: string, currency?: string): Promise<LlmCallResult<ChequeExtraction>>;
   generateText?(prompt: string, systemInstruction?: string): Promise<{ text: string; inputTokens: number; outputTokens: number; model?: string }>;
   /** Native multi-turn tool calling; tools are executed only by the server callback. */
   runAgent?(input: AgentRunInput): Promise<AgentRunResult>;
@@ -207,14 +207,14 @@ export class FakeLlmProvider implements OcrLlmProvider {
     };
   }
 
-  async extractReceipt(image: Uint8Array, _mime: string): Promise<LlmCallResult<ReceiptExtraction>> {
+  async extractReceipt(image: Uint8Array, _mime: string, fallbackCurrency = "EGP"): Promise<LlmCallResult<ReceiptExtraction>> {
     const payload = readSyntheticPayload(image);
     if (!payload || payload.kind !== "receipt" || !payload.extraction) {
       return { data: null, model: this.modelVision, promptVersion: RECEIPT_PROMPT_VERSION, ...zeroUsage };
     }
     const merged = { ...payload.extraction, ...(payload.errors ?? {}) };
     return {
-      data: parseReceiptExtraction(merged), model: this.modelVision,
+      data: parseReceiptExtraction(merged, fallbackCurrency), model: this.modelVision,
       promptVersion: RECEIPT_PROMPT_VERSION, ...zeroUsage,
     };
   }
@@ -225,14 +225,14 @@ export class FakeLlmProvider implements OcrLlmProvider {
   }
 
   /** FAKE: reads the synthetic payload's cheque extraction, like the other vision methods. */
-  async extractCheque(image: Uint8Array, _mime: string): Promise<LlmCallResult<ChequeExtraction>> {
+  async extractCheque(image: Uint8Array, _mime: string, currency = "EGP"): Promise<LlmCallResult<ChequeExtraction>> {
     const payload = readSyntheticPayload(image);
     if (!payload || payload.kind !== "cheque" || !payload.extraction) {
       return { data: null, model: this.modelVision, promptVersion: CHEQUE_PROMPT_VERSION, ...zeroUsage };
     }
     const merged = { ...payload.extraction, ...(payload.errors ?? {}) };
     return {
-      data: parseChequeExtraction(merged), model: this.modelVision,
+      data: parseChequeExtraction(merged, currency), model: this.modelVision,
       promptVersion: CHEQUE_PROMPT_VERSION, ...zeroUsage,
     };
   }

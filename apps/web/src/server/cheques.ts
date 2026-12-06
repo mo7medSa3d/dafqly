@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
-import { AppError, canTransitionCheque, dueAlertKind, formatMoney, groupChequesByWeek, isTerminalStatus, normalizeCurrencyCode, parseMoney, planReversalAllocations, suggestDebtorByName,
+import { AppError, canTransitionCheque, formatMoney, groupChequesByWeek, isTerminalStatus, normalizeCurrencyCode, parseMoney, planReversalAllocations, suggestDebtorByName,
   type ChequeAlertKind, type ChequeStatus, type ChequeExtraction,
 } from "@tahseel/core";
 import {
@@ -14,6 +14,7 @@ import { lockDebtor, lockInvoicesById, recomputeDebtorCredit, recomputeInvoicesP
 import { replanLater } from "./engine";
 import { storeUpload } from "./files";
 import { upsertNotificationInTx } from "./notifications";
+import { runChequeAlertsForTenant } from "@tahseel/reminders";
 
 /**
  * F9 cheque service. State machine lives in core; payment effects:
@@ -298,38 +299,7 @@ export interface ChequeAlertView { id: string; chequeId: string; alertKind: Cheq
  * second run on the same day creates nothing.
  */
 export async function runChequeAlerts(app: Db, tenantId: string, todayIso: string): Promise<ChequeAlertView[]> {
-  return withTenant(app, tenantId, async (tx) => {
-    const rows = await tx.select().from(cheques).where(eq(cheques.tenantId, tenantId));
-    const candidates = rows
-      .map((cheque) => ({ cheque, kind: dueAlertKind({ dueDate: cheque.dueDate, status: cheque.status }, todayIso) }))
-      .filter((x): x is { cheque: typeof rows[number]; kind: ChequeAlertKind } => x.kind !== null);
-    if (candidates.length === 0) return [];
-    const inserted = await tx.insert(chequeAlerts).values(
-      candidates.map(({ cheque, kind }) => ({ tenantId, chequeId: cheque.id, alertKind: kind, alertDate: todayIso })),
-    ).onConflictDoNothing().returning();
-    if (inserted.length === 0) return [];
-    const byChequeId = new Map(candidates.map((c) => [c.cheque.id, c]));
-    await tx.insert(auditLog).values(
-      inserted.map((row) => {
-        const c = byChequeId.get(row.chequeId)!;
-        return {
-          tenantId,
-          actorUserId: null,
-          action: "cheque.alert",
-          entity: "cheque",
-          entityId: row.chequeId,
-          before: null,
-          after: { alertKind: c.kind, direction: c.cheque.direction, dueDate: c.cheque.dueDate } as never,
-        };
-      }),
-    );
-    return inserted.map((row) => ({
-      id: row.id,
-      chequeId: row.chequeId,
-      alertKind: row.alertKind as ChequeAlertKind,
-      alertDate: row.alertDate,
-    }));
-  });
+  return runChequeAlertsForTenant(app, tenantId, todayIso);
 }
 
 export async function listChequeAlerts(app: Db, tenantId: string): Promise<ChequeAlertView[]> {
@@ -374,10 +344,16 @@ export interface ExtractChequePhotoResult {
  */
 export async function extractChequePhoto(
   app: Db, tenantId: string, actor: string, deps: ChequePhotoDeps,
-  input: { bytes: Uint8Array; mime: string },
+  input: { bytes: Uint8Array; mime: string; currency?: string },
 ): Promise<ExtractChequePhotoResult> {
   const stored = await storeUpload(app, deps.storage, tenantId, actor, { bytes: input.bytes, mime: input.mime, kind: "other" });
-  const result = await deps.llm.extractCheque(stored.bytes, stored.mime);
+  const tenantCurrency = input.currency
+    ? normalizeCurrencyCode(input.currency)
+    : await withTenant(app, tenantId, async (tx) => {
+        const [t] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
+        return normalizeCurrencyCode(t?.settings?.currency);
+      });
+  const result = await deps.llm.extractCheque(stored.bytes, stored.mime, tenantCurrency);
 
   let matchedDebtor: MatchedDebtorLite | null = null;
   let matchedInvoice: MatchedInvoiceLite | null = null;
@@ -392,12 +368,12 @@ export async function extractChequePhoto(
     });
 
     if (result.data) {
-      const [tenantRow] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
-      const matchingCurrency = tenantRow?.settings.currency ?? "EGP";
+      const matchingCurrency = tenantCurrency;
       const allDebtors = await tx
         .select({ id: debtors.id, displayName: debtors.displayName, phoneE164: debtors.phoneE164 })
         .from(debtors)
-        .where(isNull(debtors.deletedAt));
+        .where(and(eq(debtors.tenantId, tenantId), isNull(debtors.deletedAt)));
+      const activeDebtorIds = new Set(allDebtors.map((d) => d.id));
 
       let matchedDebtorId: string | null = null;
 
@@ -414,9 +390,11 @@ export async function extractChequePhoto(
         const matchingInvs = await tx
           .select({ debtorId: invoices.debtorId, id: invoices.id, reference: invoices.reference, amountMinor: invoices.amountMinor, dueOn: invoices.dueOn, paidMinor: invoices.paidMinor })
           .from(invoices)
-          .where(and(inArray(invoices.status, ["open", "partially_paid"]), eq(invoices.currency, matchingCurrency)));
+          .where(and(eq(invoices.tenantId, tenantId), inArray(invoices.status, ["open", "partially_paid"]), eq(invoices.currency, matchingCurrency)));
 
-        const exactMatch = matchingInvs.find((inv) => (inv.amountMinor - inv.paidMinor) === BigInt(result.data!.amount_minor!));
+        const exactMatch = matchingInvs.find((inv) =>
+          activeDebtorIds.has(inv.debtorId) && (inv.amountMinor - inv.paidMinor) === BigInt(result.data!.amount_minor!),
+        );
         if (exactMatch) {
           matchedDebtorId = exactMatch.debtorId;
           matchedInvoice = {

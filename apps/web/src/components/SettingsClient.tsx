@@ -1,9 +1,9 @@
 "use client";
-import { cn } from "@/lib/utils";
+import { cn, copyTextSafe } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Buildings, CheckCircle, Clock, CurrencyDollar, FloppyDisk, GearSix, ShieldCheck, WarningCircle } from "@/components/ui/solid-icons";
+import { Buildings, CheckCircle, Clock, Copy, CurrencyDollar, FloppyDisk, GearSix, ShieldCheck, WarningCircle } from "@/components/ui/solid-icons";
 import { trpc } from "@/lib/trpc-client";
 import { signOut } from "@/lib/auth-client";
 import { ExportButtons } from "./ExportButtons";
@@ -28,6 +28,7 @@ interface SettingsData {
     easternDigits?: boolean;
     exportLanguage?: "ar" | "en";
     statementLinksEnabled?: boolean;
+    includePayLinkInReminders?: boolean;
     paymentInstructions?: string;
     whatsapp?: {
       phoneNumberId?: string;
@@ -37,12 +38,13 @@ interface SettingsData {
   };
   integrations: {
     aiConfigured: boolean;
+    aiProvider?: string;
     llmModelFast: string;
     llmModelVision: string;
     whatsappConfigured: boolean;
     whatsappConnected?: boolean;
     dryRunMessaging: boolean;
-    webhooks: { whatsapp: string };
+    webhooks: { whatsapp: string; paymob?: string };
   };
 }
 
@@ -80,13 +82,15 @@ const TIMEZONES = [
   { id: "UTC", labelAr: "التوقيت العالمي — UTC", labelEn: "Coordinated Universal Time — UTC" },
 ] as const;
 
-export function SettingsClient({ locale }: { locale: string }) {
+export function SettingsClient({ locale, role = "owner" }: { locale: string; role?: "owner" | "staff" }) {
   const router = useRouter();
   const isAr = locale === "ar";
+  const isOwner = role === "owner";
   const [data, setData] = useState<SettingsData | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
@@ -116,6 +120,7 @@ export function SettingsClient({ locale }: { locale: string }) {
   const [fridayMorningSkip, setFridayMorningSkip] = useState(true);
   const [autoCloseEnabled, setAutoCloseEnabled] = useState(false);
   const [statementLinksEnabled, setStatementLinksEnabled] = useState(true);
+  const [includePayLinkInReminders, setIncludePayLinkInReminders] = useState(false);
   const [paymentInstructions, setPaymentInstructions] = useState("");
   const [waPhoneNumberId, setWaPhoneNumberId] = useState("");
   const [waWabaId, setWaWabaId] = useState("");
@@ -139,6 +144,7 @@ export function SettingsClient({ locale }: { locale: string }) {
       setFridayMorningSkip(res.settings.fridayMorningSkip ?? true);
       setAutoCloseEnabled(res.settings.autoCloseEnabled ?? false);
       setStatementLinksEnabled(res.settings.statementLinksEnabled ?? true);
+      setIncludePayLinkInReminders(res.settings.includePayLinkInReminders ?? false);
       setPaymentInstructions(res.settings.paymentInstructions ?? "");
       setWaPhoneNumberId(res.settings.whatsapp?.phoneNumberId ?? "");
       setWaWabaId(res.settings.whatsapp?.wabaId ?? "");
@@ -156,22 +162,26 @@ export function SettingsClient({ locale }: { locale: string }) {
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
+    if (!isOwner || busy) return;
     if (!businessNameAr.trim()) {
       setError(isAr ? "اسم المنشأة بالعربية مطلوب." : "Business name (Arabic) is required.");
+      return;
+    }
+    if ((waWabaId.trim() || waAccessToken.trim()) && !waPhoneNumberId.trim()) {
+      setError(isAr ? "معرّف رقم الهاتف (Phone Number ID) مطلوب عند ربط واتساب." : "Phone Number ID is required when configuring WhatsApp.");
       return;
     }
     setBusy(true);
     setError(null);
     setSaved(false);
     try {
-      const whatsappPatch =
-        waPhoneNumberId.trim() || waWabaId.trim() || waAccessToken.trim()
-          ? {
-              phoneNumberId: waPhoneNumberId.trim() || undefined,
-              wabaId: waWabaId.trim() || undefined,
-              ...(waAccessToken.trim() ? { accessToken: waAccessToken.trim() } : {}),
-            }
-          : undefined;
+      const whatsappPatch = waPhoneNumberId.trim()
+        ? {
+            phoneNumberId: waPhoneNumberId.trim(),
+            wabaId: waWabaId.trim() || undefined,
+            ...(waAccessToken.trim() ? { accessToken: waAccessToken.trim() } : {}),
+          }
+        : undefined;
       await trpc.tenant.updateSettings.mutate({
         businessNameAr: businessNameAr.trim(),
         businessNameEn: businessNameEn.trim(),
@@ -186,6 +196,7 @@ export function SettingsClient({ locale }: { locale: string }) {
         fridayMorningSkip,
         autoCloseEnabled,
         statementLinksEnabled,
+        includePayLinkInReminders,
         exportLanguage,
         paymentInstructions: paymentInstructions.trim(),
         ...(whatsappPatch ? { whatsapp: whatsappPatch } : {}),
@@ -195,6 +206,26 @@ export function SettingsClient({ locale }: { locale: string }) {
       router.refresh();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : (isAr ? "تعذّر حفظ التعديلات" : "Failed to save settings"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDisconnectWhatsapp() {
+    if (!isOwner || busy) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await trpc.tenant.updateSettings.mutate({ whatsapp: null } as Parameters<typeof trpc.tenant.updateSettings.mutate>[0]);
+      setWaPhoneNumberId("");
+      setWaWabaId("");
+      setWaAccessToken("");
+      setSaved(true);
+      await load();
+      router.refresh();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : (isAr ? "تعذّر فصل واتساب" : "Failed to disconnect WhatsApp"));
     } finally {
       setBusy(false);
     }
@@ -262,8 +293,17 @@ export function SettingsClient({ locale }: { locale: string }) {
         </div>
       )}
 
+      {!isOwner && (
+        <div role="status" className="rounded-xl border border-status-due-fg/25 bg-status-due-bg px-4 py-3 text-xs font-semibold text-status-due-fg">
+          {isAr
+            ? "صلاحيات الموظف: يمكنك الاطلاع على إعدادات المنشأة فقط. التعديل والتصدير متاحان للمالك."
+            : "Staff role: settings are read-only. Workspace changes and exports require an owner."}
+        </div>
+      )}
+
       {/* Main Settings Form */}
       <form onSubmit={onSave} className="flex flex-col gap-8">
+        <fieldset disabled={!isOwner || busy} className="contents">
         <div className="grid gap-8 lg:grid-cols-12 items-start">
           {/* Left Column: Business Profile & Currency (7 cols) */}
           <div className="flex min-w-0 flex-col gap-6 lg:col-span-7">
@@ -496,6 +536,40 @@ export function SettingsClient({ locale }: { locale: string }) {
                       </span>
                     </div>
                   </label>
+
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface-muted/40 p-3 hover:bg-surface-muted/70 transition-colors">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4.5 rounded border border-border bg-surface text-primary focus:ring-1 focus:ring-primary focus:ring-offset-0 cursor-pointer"
+                      checked={statementLinksEnabled}
+                      onChange={(e) => setStatementLinksEnabled(e.target.checked)}
+                    />
+                    <div className="flex flex-col">
+                      <span className="text-xs font-bold text-text">
+                        {isAr ? "تفعيل روابط كشف الحساب للعملاء" : "Enable customer statement links"}
+                      </span>
+                      <span className="text-[11px] text-text-muted">
+                        {isAr ? "إنشاء روابط آمنة يطّلع منها العميل على الفواتير ويرفع الإيصالات." : "Generate secure links where customers view open balances and upload receipts."}
+                      </span>
+                    </div>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface-muted/40 p-3 hover:bg-surface-muted/70 transition-colors">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4.5 rounded border border-border bg-surface text-primary focus:ring-1 focus:ring-primary focus:ring-offset-0 cursor-pointer"
+                      checked={includePayLinkInReminders}
+                      onChange={(e) => setIncludePayLinkInReminders(e.target.checked)}
+                    />
+                    <div className="flex flex-col">
+                      <span className="text-xs font-bold text-text">
+                        {isAr ? "تضمين رابط كشف الحساب في رسائل التذكير" : "Include statement link in reminders"}
+                      </span>
+                      <span className="text-[11px] text-text-muted">
+                        {isAr ? "يُضاف رابط كشف الحساب تلقائياً لرسائل المتابعة الصادرة." : "Attach the debtor statement link automatically inside outgoing reminders."}
+                      </span>
+                    </div>
+                  </label>
                 </div>
 
                 {/* Per-Tenant WhatsApp Cloud API Connection */}
@@ -504,19 +578,26 @@ export function SettingsClient({ locale }: { locale: string }) {
                     <span className="text-xs font-bold text-text">
                       {isAr ? "ربط رقم WhatsApp Cloud API الخاص بالمنشأة" : "Tenant WhatsApp Cloud API"}
                     </span>
-                    <span
-                      data-testid="wa-connected-badge"
-                      className={cn(
-                        "rounded px-2 py-0.5 text-[11px] font-bold",
-                        data.integrations.whatsappConnected || data.settings.whatsapp?.connected || data.settings.whatsapp?.phoneNumberId
-                          ? "bg-status-paid-bg text-status-paid-fg"
-                          : "bg-surface-muted text-text-muted",
+                    <div className="flex items-center gap-2">
+                      {data.integrations.dryRunMessaging && (
+                        <span className="rounded bg-status-due-bg px-2 py-0.5 text-[11px] font-bold text-status-due-fg">
+                          {isAr ? "وضع المحاكاة" : "Dry-run"}
+                        </span>
                       )}
-                    >
-                      {data.integrations.whatsappConnected || data.settings.whatsapp?.connected || data.settings.whatsapp?.phoneNumberId
-                        ? (isAr ? "متصل" : "Connected")
-                        : (isAr ? "غير مربوط" : "Not connected")}
-                    </span>
+                      <span
+                        data-testid="wa-connected-badge"
+                        className={cn(
+                          "rounded px-2 py-0.5 text-[11px] font-bold",
+                          data.integrations.whatsappConnected || data.settings.whatsapp?.connected || data.settings.whatsapp?.phoneNumberId
+                            ? "bg-status-paid-bg text-status-paid-fg"
+                            : "bg-surface-muted text-text-muted",
+                        )}
+                      >
+                        {data.integrations.whatsappConnected || data.settings.whatsapp?.connected || data.settings.whatsapp?.phoneNumberId
+                          ? (isAr ? "متصل" : "Connected")
+                          : (isAr ? "غير مربوط" : "Not connected")}
+                      </span>
+                    </div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className={labelCls}>
@@ -559,13 +640,54 @@ export function SettingsClient({ locale }: { locale: string }) {
                         : "EAAG..."}
                     />
                   </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted/40 px-3 py-2 text-[11px]">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-text-muted">{isAr ? "رابط Webhook: " : "Webhook URL: "}</span>
+                      <span dir="ltr" className="truncate font-mono text-text">{data.integrations.webhooks.whatsapp}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void copyTextSafe(data.integrations.webhooks.whatsapp).then((ok) => {
+                          if (ok) {
+                            setCopiedWebhook(true);
+                            setTimeout(() => setCopiedWebhook(false), 1800);
+                          }
+                        });
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text hover:bg-surface-muted"
+                    >
+                      <Copy size={12} aria-hidden />
+                      <span>{copiedWebhook ? (isAr ? "تم النسخ" : "Copied") : (isAr ? "نسخ" : "Copy")}</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
+                    <span>
+                      {isAr ? "الذكاء الاصطناعي: " : "AI Engine: "}
+                      <strong className={data.integrations.aiConfigured ? "text-status-paid-fg" : "text-text-muted"}>
+                        {data.integrations.aiConfigured ? (data.integrations.aiProvider || "Configured") : (isAr ? "وضع القواعد الاحتياطي" : "Rule-based fallback")}
+                      </strong>
+                    </span>
+                    {isOwner && (data.integrations.whatsappConnected || data.settings.whatsapp?.connected || data.settings.whatsapp?.phoneNumberId) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onDisconnectWhatsapp()}
+                        className="text-xs font-semibold text-danger hover:underline"
+                      >
+                        {isAr ? "فصل ربط واتساب" : "Disconnect WhatsApp"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </Panel>
           </div>
         </div>
+        </fieldset>
 
         {/* Floating / Sticky Save Bar */}
+        {isOwner && (
         <div className="sticky bottom-4 z-20 flex flex-col items-stretch justify-between gap-3 rounded-xl border border-border bg-surface/95 p-4 backdrop-blur sm:flex-row sm:items-center sm:px-6">
           <div className="flex items-center gap-2">
             <SecurityLockBadge size={32}/>
@@ -584,10 +706,13 @@ export function SettingsClient({ locale }: { locale: string }) {
             <span>{busy ? (isAr ? "جارٍ الحفظ..." : "Saving...") : (isAr ? "حفظ التغييرات" : "Save Changes")}</span>
           </button>
         </div>
+        )}
       </form>
 
       {/* Secondary Operations: CSV Exports & Danger Zone */}
       <div className="mt-4 border-t border-border pt-8">
+        {isOwner && (
+        <>
         <h2 className="mb-4 text-lg font-bold text-text">
           {isAr ? "النسخ الاحتياطي وتصدير البيانات" : "Backups & Data Management"}
         </h2>
@@ -599,6 +724,8 @@ export function SettingsClient({ locale }: { locale: string }) {
             <DangerZone />
           </div>
         </div>
+        </>
+        )}
         <div className="mt-6">
           <Panel
             title={isAr ? "الجلسات والأمان" : "Sessions & security"}

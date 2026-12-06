@@ -1,6 +1,6 @@
 "use client";
 import { inputVariants } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { cn, fileToBase64, resolveImageMime } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
@@ -32,35 +32,10 @@ interface JobLite { id: string; fileName: string; status: string; stats: Record<
 const LOW = 0.8;
 const lowCell = "bg-status-due-bg/60";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const SUPPORTED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
-
-function resolveImageMime(file: File): string | null {
-  const raw = file.type.toLowerCase().trim();
-  const normalized = raw === "image/jpg" ? "image/jpeg" : raw;
-  if (SUPPORTED_IMAGE_MIMES.has(normalized)) return normalized;
-  if (!normalized) {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-    if (ext === "png") return "image/png";
-    if (ext === "webp") return "image/webp";
-    if (ext === "heic") return "image/heic";
-    if (ext === "heif") return "image/heif";
-  }
-  return null;
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
 type RowEdit = Partial<RowData> & { amount?: string };
 
-export function LedgerPhotoClient() {
+export function LedgerPhotoClient({ role = "owner" }: { role?: "owner" | "staff" } = {}) {
+  const isOwner = role === "owner";
   const t = useTranslations("ledgerPhoto");
   const locale = useLocale();
   const isAr = locale === "ar";
@@ -70,6 +45,7 @@ export function LedgerPhotoClient() {
   const [edits, setEdits] = useState<Record<string, RowEdit>>({});
   const initialLoadedRef = useRef(false);
   const [msg, setMsg] = useState<{ text: string; isError: boolean } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
@@ -78,11 +54,12 @@ export function LedgerPhotoClient() {
 
   const loadJobs = useCallback(async () => {
     try {
+      setLoadError(null);
       const list = (await trpc.ledgerAi.listJobs.query()) as JobLite[];
       setJobs(list);
       return list;
     } catch (err) {
-      setMsg({ text: err instanceof Error && err.message ? err.message : t("failed"), isError: true });
+      setLoadError(err instanceof Error && err.message ? err.message : t("failed"));
       return [];
     } finally {
       setLoading(false);
@@ -336,6 +313,19 @@ export function LedgerPhotoClient() {
           {t("progress", { done: job.stats.pagesDone ?? 0, total: job.stats.pagesTotal ?? 0, rows: job.stats.rowsFound ?? 0 })}
         </p>
       )}
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-sm font-bold text-danger">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void loadJobs()}
+            className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "underline")}
+          >
+            {isAr ? "إعادة المحاولة" : "Retry"}
+          </button>
+        </div>
+      )}
       {msg && (
         <div
           role={msg.isError ? "alert" : "status"}
@@ -505,7 +495,7 @@ export function LedgerPhotoClient() {
                       <Eye size={15} strokeWidth={2.5} />
                       <span>{t("open")}</span>
                     </button>
-                    {isPending && (
+                    {isOwner && isPending && (
                       <button
                         type="button"
                         onClick={() => void onDeleteJob(j.id)}

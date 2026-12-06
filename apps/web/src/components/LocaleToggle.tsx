@@ -47,13 +47,15 @@ export function LocaleToggle({
       document.documentElement.lang = targetLocale;
     } catch { /* ignore */ }
 
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    const targetPath = `${switchedPath}${search}`;
     // 4. Client-side transition (SPA style, like international websites - no full page unload)
     startTransition(() => {
       try {
-        router.replace(switchedPath);
+        router.replace(targetPath);
         router.refresh();
       } catch {
-        window.location.assign(switchedPath);
+        window.location.assign(targetPath);
       } finally {
         setTimeout(() => {
           document.documentElement.classList.remove("switching-locale");

@@ -26,14 +26,21 @@ d("load: 50,000 due reminders", () => {
   const whatsapp = new FakeMessagingProvider();
   const sms = new FakeMessagingProvider();
 
+  let tenantId = "";
   beforeAll(() => {
     owner = createDb(ownerUrl!).db;
     app = createAppDb(appUrl!).db;
   });
   afterAll(async () => {
+    if (tenantId) {
+      await owner.execute(sql`delete from reminders where tenant_id = ${tenantId}`).catch(() => {});
+      await owner.execute(sql`delete from messages where tenant_id = ${tenantId}`).catch(() => {});
+      await owner.execute(sql`delete from audit_log where tenant_id = ${tenantId}`).catch(() => {});
+      await owner.execute(sql`delete from tenants where id = ${tenantId}`).catch(() => {});
+    }
     await owner.$client.end();
     await app.$client.end();
-  });
+  }, 180_000);
 
   it("processes 50k due reminders in pages; 25-per-debtor grouping yields 2,000 sends", async () => {
     const started = Date.now();
@@ -47,7 +54,7 @@ d("load: 50,000 due reminders", () => {
         })}::jsonb)
       returning id
     `) as unknown as { id: string }[];
-    const tenantId = tenantRows[0]!.id;
+    tenantId = tenantRows[0]!.id;
     await owner.execute(sql`
       insert into debtors (id, tenant_id, display_name, phone_e164, phone_hash)
       select gen_random_uuid(), ${tenantId}, 'عميل ' || g, '+2010' || lpad(g::text, 8, '0'),

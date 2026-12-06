@@ -731,10 +731,15 @@ export async function rejectRefundIntent(
  * the invoice. With no stored allocations the payment auto-allocates,
  * consuming same-currency stored credit first (F05).
  */
-export async function confirmClaimedPaymentInTx(tx: Db, tenantId: string, actor: string, paymentId: string): Promise<string[]> {
+export async function confirmClaimedPaymentInTx(
+  tx: Db, tenantId: string, actor: string, paymentId: string,
+): Promise<string[]> {
   const [payment] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for("update");
   if (!payment) throw new AppError("NOT_FOUND", "Payment not found", 404);
   if (payment.status !== "claimed") throw new AppError("INVALID_STATE", `Payment is ${payment.status}, not claimed`, 409);
+  if (payment.reversalOf !== null || payment.amountMinor < 0n) {
+    throw new AppError("REFUND_MANAGED_VIA_REFUNDS", "Refund intents must be confirmed via refund controls", 409);
+  }
   // Serialize all confirmation/credit mutations for this debtor and keep
   // lock order consistent with manual payments: debtor, then invoices.
   const lockedDebtor = await lockDebtor(tx, payment.debtorId);
@@ -772,6 +777,16 @@ export async function confirmClaimedPaymentInTx(tx: Db, tenantId: string, actor:
     if (lockedDebtor.creditMinor === 0n && lockedDebtor.creditCurrency !== payment.currency) {
       await tx.update(debtors).set({ creditCurrency: payment.currency, updatedAt: new Date() }).where(eq(debtors.id, payment.debtorId));
     }
+  } else if (payment.method === "cheque" && payment.invoiceId !== null) {
+    // Deposited against a specific invoice whose balance was already 0 at deposit time:
+    // keep the cleared cheque as debtor credit instead of diverting it to other invoices.
+    if (lockedDebtor.creditMinor !== 0n && lockedDebtor.creditCurrency !== payment.currency && payment.amountMinor > 0n) {
+      throw new AppError("CURRENCY_CREDIT_CONFLICT", "Customer already has credit in another currency; reconcile it before confirming this payment", 409);
+    }
+    if (lockedDebtor.creditMinor === 0n && lockedDebtor.creditCurrency !== payment.currency) {
+      await tx.update(debtors).set({ creditCurrency: payment.currency, updatedAt: new Date() }).where(eq(debtors.id, payment.debtorId));
+    }
+    affected = [];
   } else {
     // F01: lock before auto-allocating; F05: consume same-currency credit.
     const invs = (await lockDebtorInvoices(tx, payment.debtorId)).filter((i) => i.currency === payment.currency);
@@ -806,15 +821,22 @@ export async function confirmClaimedPaymentInTx(tx: Db, tenantId: string, actor:
 
 /** Confirm a claimed payment (e.g. from receipt AI, M4): allocate it (stored allocations win; otherwise auto-allocate) and settle. */
 export async function confirmClaimedPayment(app: Db, tenantId: string, actor: string, paymentId: string): Promise<void> {
-  const invoiceIds = await withTenant(app, tenantId, async (tx) => confirmClaimedPaymentInTx(tx, tenantId, actor, paymentId));
+  const invoiceIds = await withTenant(app, tenantId, async (tx) =>
+    confirmClaimedPaymentInTx(tx, tenantId, actor, paymentId),
+  );
   for (const id of invoiceIds) replanLater(tenantId, id);
 }
 
 /** Reject a claimed payment inside an existing transaction (see F06). */
-export async function rejectClaimedPaymentInTx(tx: Db, tenantId: string, actor: string, paymentId: string): Promise<void> {
+export async function rejectClaimedPaymentInTx(
+  tx: Db, tenantId: string, actor: string, paymentId: string,
+): Promise<void> {
   const [payment] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for("update");
   if (!payment) throw new AppError("NOT_FOUND", "Payment not found", 404);
   if (payment.status !== "claimed") throw new AppError("INVALID_STATE", `Payment is ${payment.status}, not claimed`, 409);
+  if (payment.reversalOf !== null || payment.amountMinor < 0n) {
+    throw new AppError("REFUND_MANAGED_VIA_REFUNDS", "Refund intents must be rejected via refund controls", 409);
+  }
   await tx.update(payments).set({ status: "rejected", confirmedBy: actor, updatedAt: new Date() })
     .where(eq(payments.id, paymentId));
   await audit(tx, tenantId, actor, "payment.rejected", "payment", paymentId, { amountMinor: payment.amountMinor.toString() });
@@ -822,7 +844,9 @@ export async function rejectClaimedPaymentInTx(tx: Db, tenantId: string, actor: 
 
 /** Reject a claimed payment: it never counted toward any balance, so nothing recomputes. */
 export async function rejectClaimedPayment(app: Db, tenantId: string, actor: string, paymentId: string): Promise<void> {
-  await withTenant(app, tenantId, async (tx) => { await rejectClaimedPaymentInTx(tx, tenantId, actor, paymentId); });
+  await withTenant(app, tenantId, async (tx) => {
+    await rejectClaimedPaymentInTx(tx, tenantId, actor, paymentId);
+  });
 }
 
 // ------------------------------------------------------------- reconciliation

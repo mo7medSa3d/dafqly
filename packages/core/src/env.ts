@@ -91,6 +91,10 @@ const envSchema = z.object({
   // Optional legacy key fallbacks when AI_API_KEY is omitted.
   GEMINI_API_KEY: z.string().optional().default(""),
   ANTHROPIC_API_KEY: z.string().optional().default(""),
+  OPENROUTER_API_KEY: z.string().optional().default(""),
+  AI_MODEL_AGENT: z.string().optional().default(""),
+  AI_MODEL_FAST: z.string().optional().default(""),
+  AI_MODEL_VISION: z.string().optional().default(""),
   AI_DAILY_TOKEN_LIMIT: z.coerce.number().int().positive().default(100_000),
   AI_GLOBAL_MONTHLY_USD_CAP: z.coerce.number().positive().max(1_000_000).default(50),
   AI_GLOBAL_REQUEST_RESERVE_USD: z.coerce.number().positive().max(25).default(1.5),
@@ -153,7 +157,7 @@ export function parseEnv(input: Record<string, string | undefined>): AppEnv {
     // ADR-033: skipped under E2E_FAKE_PROVIDERS — the sandbox uses the
     // deterministic fake LLM, so no real AI key exists there.
     const hasConfiguredAi = Boolean(
-      s3.AI_API_KEY || s3.GEMINI_API_KEY || s3.ANTHROPIC_API_KEY || s3.AI_BASE_URL.trim(),
+      s3.AI_API_KEY || s3.GEMINI_API_KEY || s3.ANTHROPIC_API_KEY || s3.OPENROUTER_API_KEY || s3.AI_BASE_URL.trim(),
     );
     if (!hasConfiguredAi && !s3.E2E_FAKE_PROVIDERS && !s3.ALLOW_LOCAL_AI) {
       throw new EnvError("Production requires AI_API_KEY (or GEMINI_API_KEY / ANTHROPIC_API_KEY / AI_BASE_URL) with AI_PROVIDER configured; fake AI fallback is not allowed");

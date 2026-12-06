@@ -54,6 +54,7 @@ interface SearchChequeResult {
   number: string;
   bank: string;
   amountMinor: string;
+  currency: string;
   dueDate: string;
   status: string;
 }
@@ -698,7 +699,7 @@ export function CommandPalette({ isOpen, onClose, locale }: CommandPaletteProps)
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className={`text-xs font-bold ${isSelected ? "text-primary-foreground" : "text-primary"}`} dir="ltr">
-                          {format(BigInt(chq.amountMinor))}
+                          {format(BigInt(chq.amountMinor), { currency: chq.currency })}
                         </span>
                         <CaretRight size={16} className={`shrink-0 rtl:rotate-180 ${isSelected ? "text-primary-foreground" : "text-text-subtle"}`} />
                       </div>

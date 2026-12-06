@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { AppError } from "@tahseel/core";
-import { aiGlobalBudget, aiGlobalUsage, type Db } from "@tahseel/db";
+import { aiGlobalBudget, aiGlobalUsage, reconcileStaleAiReservations, type Db } from "@tahseel/db";
+
+export { reconcileStaleAiReservations };
 import { primaryModelFor, resolveLlmProviderConfigs, type LlmProviderConfig, type OcrLlmProvider } from "@tahseel/providers";
 import { ownerDb } from "./db";
 import { env } from "./env";
@@ -51,7 +53,11 @@ export function estimateAiCostUsdMicros(model: string, inputTokens: number, outp
   // understated; the per-request reserve still bounds admission.
   let inputRate = 10;
   let outputRate = 40;
-  if (normalized.includes("gemini-2.5-flash") || normalized.includes("gemini-3.5-flash-lite")) {
+  if (normalized.endsWith(":free")) {
+    inputRate = 0; outputRate = 0;
+  } else if (normalized.includes("gemini-3.1-flash-lite") || normalized.includes("gemini-2.5-flash-lite")) {
+    inputRate = 0.25; outputRate = 1.50;
+  } else if (normalized.includes("gemini-2.5-flash") || normalized.includes("gemini-3.5-flash-lite")) {
     inputRate = 0.30; outputRate = 2.50;
   } else if (normalized.includes("gemini-3.8-flash") || normalized.includes("gemini-3.6-flash")) {
     inputRate = 0.75; outputRate = 3.75;
@@ -77,14 +83,10 @@ export function estimateAiCostUsdMicros(model: string, inputTokens: number, outp
   return BigInt(Math.ceil(safeIn * inputRate + safeOut * outputRate));
 }
 
-export async function reserveGlobalAiBudget(
+async function tryReserveGlobalAiBudget(
   owner: Db, tenantId: string, requestKey: string, model: string,
-): Promise<{ reservedUsdMicros: bigint; budgetPeriod: string }> {
-  const config = env();
-  const cap = BigInt(Math.round(config.AI_GLOBAL_MONTHLY_USD_CAP * 1_000_000));
-  const reserveUsd = Math.min(config.AI_GLOBAL_REQUEST_RESERVE_USD, config.AI_GLOBAL_MONTHLY_USD_CAP);
-  const reserve = BigInt(Math.round(reserveUsd * 1_000_000));
-  const period = monthStart();
+  period: string, cap: bigint, reserve: bigint,
+): Promise<{ ok: true; reservedUsdMicros: bigint; budgetPeriod: string } | { ok: false; hasReserved: boolean }> {
   return owner.transaction(async (tx) => {
     await tx.insert(aiGlobalBudget).values({ singletonId: 1, periodStart: period, capUsdMicros: cap })
       .onConflictDoNothing();
@@ -99,9 +101,9 @@ export async function reserveGlobalAiBudget(
       ...budget, periodStart: period, capUsdMicros: cap, spentUsdMicros: 0n, reservedUsdMicros: 0n,
     };
     const total = activeBudget.spentUsdMicros + activeBudget.reservedUsdMicros + reserve;
-    if (total > cap) throw new AppError("AI_GLOBAL_BUDGET_EXCEEDED", "The platform-wide monthly AI spending cap has been reached", 429, {
-      capUsd: config.AI_GLOBAL_MONTHLY_USD_CAP,
-    });
+    if (total > cap) {
+      return { ok: false as const, hasReserved: activeBudget.reservedUsdMicros > 0n };
+    }
     await tx.update(aiGlobalBudget).set({
       periodStart: period, capUsdMicros: cap,
       spentUsdMicros: activeBudget.spentUsdMicros,
@@ -111,7 +113,29 @@ export async function reserveGlobalAiBudget(
     await tx.insert(aiGlobalUsage).values({
       requestKey, tenantId, model, status: "reserved", reservedUsdMicros: reserve,
     });
-    return { reservedUsdMicros: reserve, budgetPeriod: period };
+    return { ok: true as const, reservedUsdMicros: reserve, budgetPeriod: period };
+  });
+}
+
+export async function reserveGlobalAiBudget(
+  owner: Db, tenantId: string, requestKey: string, model: string,
+): Promise<{ reservedUsdMicros: bigint; budgetPeriod: string }> {
+  const config = env();
+  const cap = BigInt(Math.round(config.AI_GLOBAL_MONTHLY_USD_CAP * 1_000_000));
+  const reserveUsd = Math.min(config.AI_GLOBAL_REQUEST_RESERVE_USD, config.AI_GLOBAL_MONTHLY_USD_CAP);
+  const reserve = BigInt(Math.round(reserveUsd * 1_000_000));
+  const period = monthStart();
+  const attempt1 = await tryReserveGlobalAiBudget(owner, tenantId, requestKey, model, period, cap, reserve);
+  if (attempt1.ok) return { reservedUsdMicros: attempt1.reservedUsdMicros, budgetPeriod: attempt1.budgetPeriod };
+  if (attempt1.hasReserved) {
+    const reaped = await reconcileStaleAiReservations(owner);
+    if (reaped > 0) {
+      const attempt2 = await tryReserveGlobalAiBudget(owner, tenantId, requestKey, model, period, cap, reserve);
+      if (attempt2.ok) return { reservedUsdMicros: attempt2.reservedUsdMicros, budgetPeriod: attempt2.budgetPeriod };
+    }
+  }
+  throw new AppError("AI_GLOBAL_BUDGET_EXCEEDED", "The platform-wide monthly AI spending cap has been reached", 429, {
+    capUsd: config.AI_GLOBAL_MONTHLY_USD_CAP,
   });
 }
 

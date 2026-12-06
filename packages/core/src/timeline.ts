@@ -13,6 +13,7 @@ export interface TimelineEvent {
   at: string;
   summary: string;
   amountMinor?: string; // bigint serialized, when the event carries money
+  currency?: string;
   status?: string;
 }
 

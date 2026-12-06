@@ -37,10 +37,18 @@ export function CollectionWorkspaceClient({
   initialTab?: string;
 }) {
   const isAr = locale === "ar";
-  const { format, currency } = useCurrency();
+  const { format, formatAmountOnly, currency } = useCurrency();
   const fmt = (minor: string | bigint, itemCurrency?: string | null) => format(BigInt(minor), itemCurrency ? { currency: itemCurrency } : undefined);
   const t = useTranslations("tasks");
   const [tab, setTab] = useState<Tab>(() => resolveTab(initialTab));
+
+  const switchTab = useCallback((nextTab: Tab) => {
+    setTab(nextTab);
+    if (typeof window !== "undefined") {
+      const nextUrl = nextTab === "tasks" ? window.location.pathname : `${window.location.pathname}?tab=${nextTab}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, []);
 
   useEffect(() => {
     setTab(resolveTab(initialTab));
@@ -68,6 +76,7 @@ export function CollectionWorkspaceClient({
   const [promiseInvoiceId, setPromiseInvoiceId] = useState("");
   const [promiseNote, setPromiseNote] = useState("");
   const [selectedPromiseDebtor, setSelectedPromiseDebtor] = useState("");
+  const [promiseInvoices, setPromiseInvoices] = useState<{ id: string; reference: string | null; amountMinor: string; paidMinor: string; currency: string; status: string }[]>([]);
 
   // Smart Reminder Tool state
   const [reminderDebtorId, setReminderDebtorId] = useState("");
@@ -225,11 +234,25 @@ export function CollectionWorkspaceClient({
     }
   }
 
+  useEffect(() => {
+    if (!selectedPromiseDebtor) {
+      setPromiseInvoices([]);
+      return;
+    }
+    void trpc.debtors.get.query({ id: selectedPromiseDebtor }).then((detail) => {
+      const open = (detail.invoices as { id: string; reference: string | null; amountMinor: string; paidMinor: string; currency: string; status: string }[])
+        .filter((inv) => inv.status === "open" || inv.status === "partially_paid");
+      setPromiseInvoices(open);
+    }).catch(() => setPromiseInvoices([]));
+  }, [selectedPromiseDebtor]);
+
   async function createPromise() {
     if (!selectedPromiseDebtor) return;
+    const selectedPromiseInv = promiseInvoices.find((inv) => inv.id === promiseInvoiceId);
+    const promiseCurrency = selectedPromiseInv?.currency ?? currency;
     let minor: bigint;
     try {
-      minor = parseMoney(promiseAmount, currency);
+      minor = parseMoney(promiseAmount, promiseCurrency);
     } catch {
       return;
     }
@@ -250,9 +273,11 @@ export function CollectionWorkspaceClient({
     setPromiseInvoiceId("");
   }
 
+  const selectedPromiseInv = promiseInvoices.find((inv) => inv.id === promiseInvoiceId);
+  const promiseCurrency = selectedPromiseInv?.currency ?? currency;
   const promiseAmountValid = (() => {
     try {
-      return parseMoney(promiseAmount, currency) > 0n;
+      return parseMoney(promiseAmount, promiseCurrency) > 0n;
     } catch {
       return false;
     }
@@ -411,7 +436,7 @@ export function CollectionWorkspaceClient({
             key={id}
             type="button"
             aria-pressed={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => switchTab(id)}
             className={cn(
               buttonVariants({ variant: tab === id ? "default" : "ghost", size: "default" }),
               !(tab === id) && "text-text-muted",
@@ -861,7 +886,15 @@ export function CollectionWorkspaceClient({
                             {r.dueAt.slice(0, 16).replace("T", " ")}
                           </td>
                           <td className="py-2.5 text-xs">
-                            <span className="rounded-md bg-muted px-2 py-0.5 font-bold">{r.status}</span>
+                            <span className="rounded-md bg-muted px-2 py-0.5 font-bold">
+                              {({
+                                scheduled: isAr ? "مجدول" : "Scheduled",
+                                sent: isAr ? "مرسل" : "Sent",
+                                skipped: isAr ? "متخطى" : "Skipped",
+                                failed: isAr ? "فشل" : "Failed",
+                                cancelled: isAr ? "ملغي" : "Cancelled",
+                              } as Record<string, string>)[r.status] ?? r.status}
+                            </span>
                             {(r.skipReason || r.lastError) && (
                               <span className="ms-1.5 text-text-muted">({r.skipReason ?? r.lastError})</span>
                             )}
@@ -1030,7 +1063,10 @@ export function CollectionWorkspaceClient({
                 <select
                   className={inputCls}
                   value={selectedPromiseDebtor}
-                  onChange={(e) => setSelectedPromiseDebtor(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedPromiseDebtor(e.target.value);
+                    setPromiseInvoiceId("");
+                  }}
                 >
                   <option value="">—</option>
                   {debtors.map((d) => (
@@ -1040,7 +1076,26 @@ export function CollectionWorkspaceClient({
                   ))}
                 </select>
               </Field>
-              <Field label={isAr ? `المبلغ (${currency})` : `Amount (${currency})`}>
+              {promiseInvoices.length > 0 && (
+                <Field label={isAr ? "الفاتورة (اختياري)" : "Invoice (optional)"}>
+                  <select
+                    className={inputCls}
+                    value={promiseInvoiceId}
+                    onChange={(e) => setPromiseInvoiceId(e.target.value)}
+                  >
+                    <option value="">{isAr ? "كل الفواتير المفتوحة" : "All open invoices"}</option>
+                    {promiseInvoices.map((inv) => {
+                      const remaining = BigInt(inv.amountMinor) - BigInt(inv.paidMinor);
+                      return (
+                        <option key={inv.id} value={inv.id}>
+                          {inv.reference ?? inv.id.slice(0, 8)} — {formatAmountOnly(remaining > 0n ? remaining : 0n, { currency: inv.currency })} {inv.currency}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </Field>
+              )}
+              <Field label={isAr ? `المبلغ (${promiseCurrency})` : `Amount (${promiseCurrency})`}>
                 <input
                   dir="ltr"
                   inputMode="decimal"

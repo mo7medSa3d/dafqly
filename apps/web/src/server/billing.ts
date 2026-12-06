@@ -168,7 +168,7 @@ export async function changePlan(
       link = await deps.provider.createPaymentLink({
         amountMinor: BigInt(plan.priceMinor),
         currency,
-        reference: `sub_${created.id}`,
+        reference: `sub_${created.id}_${uuidv7().slice(-8)}`,
         debtorName: tenantName,
       });
     } catch (err) {

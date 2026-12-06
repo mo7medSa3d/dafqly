@@ -1,13 +1,10 @@
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { formatDso, getCurrencySymbol } from "@tahseel/core";
 import { formatCount, formatCurrency, formatCurrencyAmount, formatPercent } from "@/lib/format";
-import { auth } from "@/server/auth";
-import { runtimeModeFlags } from "@/server/env";
-import { appDb, ownerDb } from "@/server/db";
-import { getDashboardSummary, listTenantsForUser, todayInTimezone } from "@/server/services";
+import { appDb } from "@/server/db";
+import { getDashboardSummary } from "@/server/services";
 import { getKpis, getForecast } from "@/server/reports";
+import { requireWorkspaceContext } from "@/server/workspace-page";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { DashboardRefresher } from "@/components/DashboardRefresher";
@@ -21,11 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user) redirect(`/${locale}/login`);
-  const mine = await listTenantsForUser(ownerDb(), session.user.id);
-  const tenant = mine[0];
-  if (!tenant) redirect(`/${locale}/onboarding`);
+  const { tenant, currency, digits, today, shellProps } = await requireWorkspaceContext(locale);
 
   const [t, tr, ti, tn] = await Promise.all([
     getTranslations("dashboard"),
@@ -34,7 +27,6 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
     getTranslations("nav"),
   ]);
   const isAr = locale === "ar";
-  const today = todayInTimezone(tenant.timezone);
 
   const [summary, kpisFull, forecast] = await Promise.all([
     getDashboardSummary(appDb(), tenant.tenantId, today),
@@ -43,9 +35,8 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
   ]);
 
   const isEmpty = summary.openInvoices === 0 && summary.debtors === 0;
-  const currency = tenant.settings?.currency ?? "EGP";
   const currencySymbol = getCurrencySymbol(currency, locale);
-  const fmt = (minor: string) => formatCurrencyAmount(minor, currency);
+  const fmt = (minor: string) => formatCurrencyAmount(minor, currency, digits);
   const otherCurrencies = kpisFull.byCurrency.filter(
     (b) =>
       b.currency !== currency &&
@@ -75,11 +66,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
 
   return (
     <AppShell
-      locale={locale}
-      demoMode={runtimeModeFlags()}
-      digits="latin"
-      businessName={tenant.businessNameAr}
-      currency={currency}
+      {...shellProps}
       testId="dashboard"
     >
       {/* Clean Cruip-style Dashboard Header */}
@@ -109,7 +96,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
             subtitle={isAr ? "إجمالي المحفظة" : "Portfolio balance"}
             value={fmt(summary.totalOutstandingMinor)}
             unit={currencySymbol}
-            badge={`${formatCount(summary.openInvoices, locale)} ${t("openInvoices")}`}
+            badge={`${formatCount(summary.openInvoices, locale, digits)} ${t("openInvoices")}`}
             series={weekSeries}
             seriesLabels={weekLabels}
             sourceLabel={isAr ? "فواتير آخر 6 أسابيع" : "Last 6 weeks invoiced"}
@@ -118,9 +105,9 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
             testId="kpi-outstanding"
             extra={
               <span>
-                <span data-testid="kpi-open" className="tnum tabular-nums font-bold text-foreground" dir="ltr">{formatCount(summary.openInvoices, locale)}</span> {t("openInvoices")}
+                <span data-testid="kpi-open" className="tnum tabular-nums font-bold text-foreground" dir="ltr">{formatCount(summary.openInvoices, locale, digits)}</span> {t("openInvoices")}
                 {" · "}
-                <span data-testid="kpi-debtors" className="tnum tabular-nums font-bold text-foreground" dir="ltr">{formatCount(summary.debtors, locale)}</span> {t("debtors")}
+                <span data-testid="kpi-debtors" className="tnum tabular-nums font-bold text-foreground" dir="ltr">{formatCount(summary.debtors, locale, digits)}</span> {t("debtors")}
               </span>
             }
           />
@@ -132,7 +119,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
             subtitle={isAr ? "مقبوضات الشهر" : "Monthly receipts"}
             value={fmt(summary.collectedThisMonthMinor)}
             unit={currencySymbol}
-            badge={formatPercent(kpisFull.collectionRate, locale)}
+            badge={formatPercent(kpisFull.collectionRate, locale, 1, digits)}
             badgeTone="positive"
             series={collectedSeries}
             seriesLabels={collectedLabels}
@@ -188,17 +175,17 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-extrabold text-foreground">{b.currency}</span>
                   <span className="tnum tabular-nums font-extrabold text-foreground" dir="ltr">
-                    {formatCurrency(b.outstandingMinor, b.currency, locale)}
+                    {formatCurrency(b.outstandingMinor, b.currency, locale, digits)}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span>
                     {isAr ? "متأخر:" : "Overdue:"}{" "}
-                    <span className="tnum tabular-nums font-semibold" dir="ltr">{formatCurrency(b.overdueMinor, b.currency, locale)}</span>
+                    <span className="tnum tabular-nums font-semibold" dir="ltr">{formatCurrency(b.overdueMinor, b.currency, locale, digits)}</span>
                   </span>
                   <span>
                     {isAr ? "تحصيل الشهر:" : "Month:"}{" "}
-                    <span className="tnum tabular-nums font-semibold" dir="ltr">{formatCurrency(b.collectedInMonthMinor, b.currency, locale)}</span>
+                    <span className="tnum tabular-nums font-semibold" dir="ltr">{formatCurrency(b.collectedInMonthMinor, b.currency, locale, digits)}</span>
                   </span>
                 </div>
               </div>
@@ -266,7 +253,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
                 <div className="rounded-lg bg-muted/60 p-3">
                   <p className="text-[11px] font-bold text-muted-foreground">{tr("collectionRate")}</p>
                   <p data-testid="kpi-collection-rate" className="tnum tabular-nums mt-1 text-lg font-extrabold text-foreground" dir="ltr">
-                    {formatPercent(kpisFull.collectionRate, locale)}
+                    {formatPercent(kpisFull.collectionRate, locale, 1, digits)}
                   </p>
                 </div>
                 <div className="rounded-lg bg-muted/60 p-3">

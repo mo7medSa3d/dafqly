@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RICH_EMAIL = "rich@tahseel.test";
-const RICH_PASSWORD = process.env.DEMO_PASSWORD ?? "demo-password-123";
+const RICH_PASSWORD = process.env.RICH_DEMO_PASSWORD ?? process.env.DEMO_PASSWORD ?? "demo-password-123";
 const RICH_TOKEN = "rich-statement-demo-2026-token-0001";
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const iso = (daysFromNow: number) => new Date(Date.now() + daysFromNow * 86_400_000).toISOString().slice(0, 10);
@@ -24,7 +24,7 @@ test.beforeAll(() => {
   execSync("pnpm db:seed:rich", {
     cwd: REPO_ROOT,
     stdio: "pipe",
-    env: { ...process.env, RESET_RICH_SEED: "1", DEMO_PASSWORD: RICH_PASSWORD },
+    env: { ...process.env, RESET_RICH_SEED: "1", RICH_DEMO_PASSWORD: RICH_PASSWORD, DEMO_PASSWORD: RICH_PASSWORD },
   });
 });
 

@@ -29,7 +29,7 @@ export interface ReceiptDeps {
   llm: OcrLlmProvider;
   storage: StorageProvider;
   /** Sends the debtor reply (the messaging provider seam; dry-run wrapped by the caller). */
-  notifyText?: (toE164: string, body: string, idempotencyKey: string) => Promise<void>;
+  notifyText?: (toE164: string, body: string, idempotencyKey: string) => Promise<{ providerMessageId?: string } | void>;
 }
 
 export interface ReceiptOutcome {
@@ -50,7 +50,7 @@ const METHOD_MAP: Record<string, "instapay" | "bank" | "wallet" | "other"> = {
 
 export async function processReceiptImage(
   app: Db, tenantId: string, actor: string | null, deps: ReceiptDeps,
-  input: { debtorId?: string; fileId?: string; bytes?: Uint8Array; mime?: string; now?: Date },
+  input: { debtorId?: string; fileId?: string; bytes?: Uint8Array; mime?: string; currency?: string; now?: Date },
 ): Promise<ReceiptOutcome> {
   const now = input.now ?? new Date();
   // Resolve the evidence file: an existing upload or fresh bytes.
@@ -76,7 +76,13 @@ export async function processReceiptImage(
   }
   if (!fileId || !bytes) throw new AppError("NO_FILE", "A receipt image is required", 400);
 
-  const extractionResult = await deps.llm.extractReceipt(bytes, mime);
+  const fallbackCurrency = input.currency
+    ? normalizeCurrencyCode(input.currency)
+    : await withTenant(app, tenantId, async (tx) => {
+        const [t] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
+        return normalizeCurrencyCode(t?.settings?.currency);
+      });
+  const extractionResult = await deps.llm.extractReceipt(bytes, mime, fallbackCurrency);
   const extraction = extractionResult.data;
   const extractedCurrency = (extraction?.currency ?? "").toUpperCase();
 
@@ -129,6 +135,11 @@ export async function processReceiptImage(
       };
     }
 
+    // Lock the matched debtor BEFORE duplicate reference/file checks so
+    // concurrent receipt uploads for the same customer serialize cleanly.
+    const lockedDebtor = debtor ? await lockDebtor(tx, debtor.id) : null;
+    if (debtor && !lockedDebtor) throw new AppError("NOT_FOUND", "Debtor not found", 404);
+
     // Duplicate detection: a single indexed lookup for ANOTHER file with
     // this hash (this file's own row must not self-match) + existing payment
     // reusing the same fileId + every non-rejected reference number.
@@ -157,7 +168,7 @@ export async function processReceiptImage(
       };
     }
 
-    if (!debtor) {
+    if (!debtor || !lockedDebtor) {
       await tx.insert(auditLog).values({
         tenantId, actorUserId: actor, action: "payment.receipt_unmatched_debtor", entity: "file", entityId: fileId!,
         after: { amountMinor: String(extraction.amount_minor), checks, model: extractionResult.model, promptVersion: extractionResult.promptVersion } as never,
@@ -173,10 +184,6 @@ export async function processReceiptImage(
     // code is stored; anything else falls back to EGP rather than failing
     // the CHECK constraint on payments.currency. Resolve it before matching:
     // a receipt in USD must never settle an EGP invoice (or vice versa).
-    // Lock debtor first, then invoices, matching the manual-payment path and
-    // serializing the one-currency stored-credit balance.
-    const lockedDebtor = await lockDebtor(tx, debtor.id);
-    if (!lockedDebtor) throw new AppError("NOT_FOUND", "Debtor not found", 404);
     const openInvoices = await lockDebtorInvoices(tx, debtor.id);
     const currencyInvoices = openInvoices.filter((i) => i.currency === paymentCurrency);
     const match = matchReceiptAmount(
@@ -279,7 +286,9 @@ export async function processReceiptImage(
       amount: formatMoney(BigInt(extraction.amount_minor), paymentCurrency, { locale: "ar" }),
       remaining: formatMoney(remainingMinor, paymentCurrency, { locale: "ar" }),
     });
+    const replyMessageId = uuidv7();
     await tx.insert(messages).values({
+      id: replyMessageId,
       tenantId, debtorId: debtor.id, direction: "out", channel: "whatsapp", provider: "whatsapp",
       templateKey, bodyText: body, status: "queued",
     });
@@ -288,13 +297,25 @@ export async function processReceiptImage(
       paymentId, fileId: fileId!, sha256, extraction, checks, matchKind: match.kind,
       matchedDebtorId: debtor.id,
       matchedDebtorName: debtor.displayName,
-      _notify: { phoneE164: debtor.phoneE164, body },
+      _notify: { messageId: replyMessageId, phoneE164: debtor.phoneE164, body },
       _allocatedInvoiceIds: allocatedInvoiceIds,
     };
   });
   if ("_notify" in txResult && txResult._notify && deps.notifyText) {
-    await deps.notifyText(txResult._notify.phoneE164, txResult._notify.body, `receipt-reply:${txResult.paymentId}`)
-      .catch(() => { /* the reply is recorded; a send failure never undoes the claim */ });
+    try {
+      const sent = await deps.notifyText(txResult._notify.phoneE164, txResult._notify.body, `receipt-reply:${txResult.paymentId}`);
+      const providerMessageId = sent && typeof sent === "object" && "providerMessageId" in sent ? sent.providerMessageId : undefined;
+      await withTenant(app, tenantId, (tx) =>
+        tx.update(messages).set({ status: "sent", ...(providerMessageId ? { providerMessageId } : {}), updatedAt: new Date() })
+          .where(eq(messages.id, txResult._notify!.messageId)),
+      ).catch(() => {});
+    } catch {
+      // The reply is recorded; a send failure never undoes the claim.
+      await withTenant(app, tenantId, (tx) =>
+        tx.update(messages).set({ status: "failed", updatedAt: new Date() })
+          .where(eq(messages.id, txResult._notify!.messageId)),
+      ).catch(() => {});
+    }
   }
   if ("_allocatedInvoiceIds" in txResult && txResult._allocatedInvoiceIds) {
     for (const id of txResult._allocatedInvoiceIds) replanLater(tenantId, id);

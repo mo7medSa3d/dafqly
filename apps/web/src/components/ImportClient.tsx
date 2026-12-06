@@ -1,5 +1,5 @@
 "use client";
-import { cn } from "@/lib/utils";
+import { cn, fileToBase64 } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
@@ -16,16 +16,8 @@ interface JobRow { rowNumber: number; status: string; errors: { field: string; r
 interface Job { id: string; fileName: string; status: string; stats: Record<string, number> | null; headerLabels?: string[]; rows: JobRow[]; undoExpiresAt: string | null }
 interface JobLite { id: string; fileName: string; status: string; stats: Record<string, number> | null; undoExpiresAt: string | null }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
-export function ImportClient() {
+export function ImportClient({ role = "owner" }: { role?: "owner" | "staff" } = {}) {
+  const isOwner = role === "owner";
   const t = useTranslations("import");
   const locale = useLocale();
   const isAr = locale === "ar";
@@ -170,7 +162,7 @@ export function ImportClient() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", useArabic ? "نموذج_استيراد_دافقلي.csv" : "dafqly_import_template.csv");
+    link.setAttribute("download", useArabic ? "نموذج_استيراد_دفقلي.csv" : "dafqly_import_template.csv");
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -467,7 +459,7 @@ export function ImportClient() {
                 <span className="text-xs font-semibold text-text-muted">
                   {job.status === "committed" ? t("statusCommitted") : t("statusUndone")}
                 </span>
-                {job.status === "committed" && (
+                {isOwner && job.status === "committed" && (!job.undoExpiresAt || new Date(job.undoExpiresAt).getTime() > Date.now()) && (
                   <button
                     data-testid="import-undo"
                     onClick={() => void onUndo(job.id)}
@@ -597,7 +589,7 @@ export function ImportClient() {
                             <Eye size={15} strokeWidth={2.5} />
                             <span>{t("viewDetails")}</span>
                           </button>
-                          {isCommitted && (
+                          {isOwner && isCommitted && (!j.undoExpiresAt || new Date(j.undoExpiresAt).getTime() > Date.now()) && (
                             <button
                               type="button"
                               data-testid="import-undo"
@@ -609,7 +601,7 @@ export function ImportClient() {
                               <span>{t("undo")}</span>
                             </button>
                           )}
-                          {isUndone && (
+                          {isOwner && isUndone && (
                             <button
                               type="button"
                               onClick={() => void onDelete(j.id)}

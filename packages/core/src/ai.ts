@@ -215,34 +215,42 @@ export function scoreLedger(predicted: readonly LedgerRow[], gold: readonly Ledg
 export const RECEIPT_METHODS = ["instapay", "bank", "wallet", "fawry", "other"] as const;
 export type ReceiptMethod = (typeof RECEIPT_METHODS)[number];
 
-export const receiptExtractionSchema = z.object({
-  is_receipt: z.boolean(),
-  amount_minor: z.union([z.number(), z.string()]).nullable().optional().default(null),
-  currency: z.string().nullable().optional().default(null),
-  datetime: z.string().nullable().optional().default(null),
-  sender_name: z.string().nullable().optional().default(null),
-  sender_account_tail: z.string().nullable().optional().default(null),
-  reference_no: z.string().nullable().optional().default(null),
-  method: z.enum(RECEIPT_METHODS).nullable().optional().default(null),
-  status_text: z.string().nullable().optional().default(null),
-  confidence: confidenceField,
-  tamper_signals: z.array(z.string()).default([]),
-}).transform((data, ctx) => {
-  if (data.amount_minor === null || data.amount_minor === undefined) {
-    return { ...data, amount_minor: null as number | null };
-  }
-  const cur = data.currency ? normalizeCurrencyCode(data.currency) : "EGP";
-  const minor = coerceAmountMinor(data.amount_minor, cur);
-  if (minor === null) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["amount_minor"], message: `amount is not a readable ${cur} amount` });
-    return z.NEVER;
-  }
-  return { ...data, amount_minor: minor };
-});
+function buildReceiptExtractionSchema(fallbackCurrency: string = "EGP") {
+  const fallback = normalizeCurrencyCode(fallbackCurrency);
+  return z.object({
+    is_receipt: z.boolean(),
+    amount_minor: z.union([z.number(), z.string()]).nullable().optional().default(null),
+    currency: z.string().nullable().optional().default(null),
+    datetime: z.string().nullable().optional().default(null),
+    sender_name: z.string().nullable().optional().default(null),
+    sender_account_tail: z.string().nullable().optional().default(null),
+    reference_no: z.string().nullable().optional().default(null),
+    method: z.enum(RECEIPT_METHODS).nullable().optional().default(null),
+    status_text: z.string().nullable().optional().default(null),
+    confidence: confidenceField,
+    tamper_signals: z.array(z.string()).default([]),
+  }).transform((data, ctx) => {
+    if (data.amount_minor === null || data.amount_minor === undefined) {
+      return { ...data, amount_minor: null as number | null };
+    }
+    const cur = data.currency ? normalizeCurrencyCode(data.currency) : fallback;
+    const minor = coerceAmountMinor(data.amount_minor, cur);
+    if (minor === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["amount_minor"], message: `amount is not a readable ${cur} amount` });
+      return z.NEVER;
+    }
+    return { ...data, amount_minor: minor };
+  });
+}
+
+export const receiptExtractionSchema = buildReceiptExtractionSchema("EGP");
 export type ReceiptExtraction = z.infer<typeof receiptExtractionSchema>;
 
-export function parseReceiptExtraction(input: unknown): ReceiptExtraction | null {
-  const parsed = receiptExtractionSchema.safeParse(input);
+export function parseReceiptExtraction(input: unknown, fallbackCurrency: string = "EGP"): ReceiptExtraction | null {
+  const schema = normalizeCurrencyCode(fallbackCurrency) === "EGP"
+    ? receiptExtractionSchema
+    : buildReceiptExtractionSchema(fallbackCurrency);
+  const parsed = schema.safeParse(input);
   return parsed.success ? parsed.data : null;
 }
 
@@ -402,8 +410,12 @@ const replyClassificationSchema = z.object({
 });
 export type ReplyClassification = z.infer<typeof replyClassificationSchema>;
 
-export function parseReplyClassification(input: unknown): ReplyClassification | null {
-  const parsed = replyClassificationSchema.safeParse(input);
+export function parseReplyClassification(input: unknown, currency: string = "EGP"): ReplyClassification | null {
+  const code = normalizeCurrencyCode(currency);
+  const schema = code === "EGP"
+    ? replyClassificationSchema
+    : replyClassificationSchema.extend({ amount_minor: amountMinorFieldForCurrency(code).nullable().optional().default(null) });
+  const parsed = schema.safeParse(input);
   return parsed.success ? parsed.data : null;
 }
 

@@ -234,7 +234,7 @@ export class UnifiedAiProvider implements OcrLlmProvider {
     this.now = opts.now ?? (() => Date.now());
     this.isOfficialOpenAi = parsedUrl.hostname === "api.openai.com";
     this.supportsTemp = !this.isOfficialOpenAi || !/^(o[134]|gpt-5)/i.test(this.model);
-    this.supportsStreamUsage = this.isOfficialOpenAi || ["openrouter", "groq", "deepseek", "xai", "together"].includes(this.providerName);
+    this.supportsStreamUsage = this.isOfficialOpenAi || ["gemini", "google", "openrouter", "groq", "deepseek", "xai", "together"].includes(this.providerName);
   }
 
   private async request(
@@ -612,7 +612,7 @@ export class UnifiedAiProvider implements OcrLlmProvider {
     });
   }
 
-  extractReceipt(image: Uint8Array, mime: string): Promise<LlmCallResult<ReceiptExtraction>> {
+  extractReceipt(image: Uint8Array, mime: string, fallbackCurrency = "EGP"): Promise<LlmCallResult<ReceiptExtraction>> {
     return this.extractStructured({
       promptVersion: RECEIPT_PROMPT_VERSION,
       system: RECEIPT_SYSTEM,
@@ -621,11 +621,11 @@ export class UnifiedAiProvider implements OcrLlmProvider {
       toolName: RECEIPT_TOOL_NAME,
       toolDescription: "Return the transfer receipt fields transcribed from the image.",
       toolSchema: RECEIPT_TOOL_SCHEMA,
-      parse: parseReceiptExtraction,
+      parse: (v) => parseReceiptExtraction(v, fallbackCurrency),
     });
   }
 
-  extractCheque(image: Uint8Array, mime: string): Promise<LlmCallResult<ChequeExtraction>> {
+  extractCheque(image: Uint8Array, mime: string, currency = "EGP"): Promise<LlmCallResult<ChequeExtraction>> {
     return this.extractStructured({
       promptVersion: CHEQUE_PROMPT_VERSION,
       system: CHEQUE_SYSTEM,
@@ -634,7 +634,7 @@ export class UnifiedAiProvider implements OcrLlmProvider {
       toolName: CHEQUE_TOOL_NAME,
       toolDescription: "Return the cheque fields transcribed from the image.",
       toolSchema: CHEQUE_TOOL_SCHEMA,
-      parse: parseChequeExtraction,
+      parse: (v) => parseChequeExtraction(v, currency),
     });
   }
 

@@ -1,5 +1,5 @@
 "use client";
-import { cn } from "@/lib/utils";
+import { cn, copyTextSafe, fileToBase64, resolveImageMime } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -35,22 +35,6 @@ interface SuggestedReplyState {
 }
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const SUPPORTED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
-
-function resolveImageMime(file: File): string | null {
-  const raw = file.type.toLowerCase().trim();
-  const normalized = raw === "image/jpg" ? "image/jpeg" : raw;
-  if (SUPPORTED_IMAGE_MIMES.has(normalized)) return normalized;
-  if (!normalized) {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-    if (ext === "png") return "image/png";
-    if (ext === "webp") return "image/webp";
-    if (ext === "heic") return "image/heic";
-    if (ext === "heif") return "image/heif";
-  }
-  return null;
-}
 
 function confidenceBadgeClass(confidence: number): string {
   if (confidence >= 0.85) return "border-status-paid-fg/25 bg-status-paid-bg text-status-paid-fg";
@@ -58,16 +42,8 @@ function confidenceBadgeClass(confidence: number): string {
   return "border-danger/30 bg-danger-bg text-danger";
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
-export function AiInboxClient() {
+export function AiInboxClient({ role = "owner" }: { role?: "owner" | "staff" } = {}) {
+  const isOwner = role === "owner";
   const t = useTranslations("aiInbox");
   const locale = useLocale();
   const isAr = locale === "ar";
@@ -91,7 +67,7 @@ export function AiInboxClient() {
       const [i, c, ds] = await Promise.all([
         trpc.replies.listIntents.query({ onlyHuman: true }),
         trpc.receipts.listClaims.query(),
-        trpc.debtors.list.query({ limit: 50 }),
+        trpc.debtors.list.query({ limit: 200 }),
       ]);
       setIntents(i as unknown as IntentRow[]);
       setClaims(c as unknown as ClaimRow[]);
@@ -237,12 +213,9 @@ export function AiInboxClient() {
   }
 
   async function onCopyReply(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      // Ignore clipboard failures
     }
   }
 
@@ -343,6 +316,7 @@ export function AiInboxClient() {
                       </div>
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                       <span className="tnum tabular-nums text-lg font-extrabold text-primary" dir="ltr">{format(BigInt(c.amountMinor), c.currency ? { currency: c.currency } : undefined)}</span>
+                      {isOwner && (
                       <div className="flex gap-2">
                         <button
                           type="button"
@@ -365,6 +339,7 @@ export function AiInboxClient() {
                           {t("reject")}
                         </button>
                       </div>
+                      )}
                     </div>
                   </div>
                   {c.checks && c.checks.length > 0 && (

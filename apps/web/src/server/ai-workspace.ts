@@ -150,7 +150,10 @@ export async function analyzeWorkspaceReceipt(
         llmExtracted = llmRes.data;
         extractionMode = ai.usingFakeLlm ? "rules" : "ai";
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof AppError && (error.code === "AI_GLOBAL_BUDGET_EXCEEDED" || error.code === "AI_BUDGET_SETTLEMENT_FAILED")) {
+        throw error;
+      }
       // Fall back to safe baseline structure below; the review UI stays explicit.
     }
   }

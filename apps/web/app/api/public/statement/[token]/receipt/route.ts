@@ -1,4 +1,5 @@
 import { AppError, toApiErrorBody } from "@tahseel/core";
+import { sniffImageMime } from "@tahseel/core/files-crypto";
 import { withTenant } from "@tahseel/db";
 import { messageIntents, messages } from "@tahseel/db/schema";
 import { appDb, ownerDb } from "@/server/db";
@@ -12,8 +13,8 @@ import { resolveStatement } from "@/server/statements";
 
 const HEADERS = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" };
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
-const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
-const ALLOWED_MIMES = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif", "application/pdf"];
+const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
+const ALLOWED_MIMES = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"];
 
 export async function POST(req: Request, { params }: { params: Promise<{ token: string }> }): Promise<Response> {
   const { token } = await params;
@@ -40,7 +41,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     formData = await boundedReq.formData();
   } catch (err) {
     if (err instanceof RequestBodyTooLargeError) {
-      return Response.json(toApiErrorBody(new AppError("BODY_TOO_LARGE", "Receipt file exceeds 10 MB", 413)), { status: 413, headers: HEADERS });
+      return Response.json(toApiErrorBody(new AppError("BODY_TOO_LARGE", "Receipt file exceeds 8 MB", 413)), { status: 413, headers: HEADERS });
     }
     return Response.json(toApiErrorBody(new AppError("BAD_REQUEST", "Invalid multipart form data", 400)), { status: 400, headers: HEADERS });
   }
@@ -49,10 +50,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     return Response.json(toApiErrorBody(new AppError("NO_FILE", "A receipt file is required", 400)), { status: 400, headers: HEADERS });
   }
   if (file.size > MAX_RECEIPT_BYTES) {
-    return Response.json(toApiErrorBody(new AppError("BODY_TOO_LARGE", "Receipt file exceeds 10 MB", 413)), { status: 413, headers: HEADERS });
+    return Response.json(toApiErrorBody(new AppError("BODY_TOO_LARGE", "Receipt file exceeds 8 MB", 413)), { status: 413, headers: HEADERS });
   }
-  const mime = (file.type || "image/jpeg").toLowerCase().split(";")[0]?.trim() || "image/jpeg";
-  if (!ALLOWED_MIMES.includes(mime)) {
+  const claimedMime = (file.type || "").toLowerCase().split(";")[0]?.trim() || "";
+  if (claimedMime && !ALLOWED_MIMES.includes(claimedMime)) {
     return Response.json(toApiErrorBody(new AppError("UNSUPPORTED_FILE", "Unsupported receipt file type", 400)), { status: 400, headers: HEADERS });
   }
   try {
@@ -61,6 +62,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       return Response.json(toApiErrorBody(new AppError("NOT_FOUND", "Not found", 404)), { status: 404, headers: HEADERS });
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const sniffed = sniffImageMime(bytes);
+    if (!sniffed) {
+      return Response.json(toApiErrorBody(new AppError("UNSUPPORTED_FILE", "Unsupported receipt file type", 400)), { status: 400, headers: HEADERS });
+    }
+    const mime = claimedMime || sniffed;
     const ai = aiDeps();
     const out = await withAiTenantContext(link.tenantId, () =>
       processReceiptImage(appDb(), link.tenantId, null, { llm: ai.llm, storage: ai.storage }, {

@@ -366,9 +366,16 @@ export async function commitLedgerJob(
           tenantId, displayName: data.name, phoneE164: data.phoneE164,
           phoneValid: true, whatsappStatus: "unknown",
           notes: data.note, phoneHash: hashPhone(data.phoneE164), importJobId: jobId,
-        }).returning();
-        debtorId = created!.id;
-        createdDebtors++;
+        }).onConflictDoNothing().returning();
+        if (created) {
+          debtorId = created.id;
+          createdDebtors++;
+        } else {
+          const [existing] = await tx.select({ id: debtors.id }).from(debtors)
+            .where(and(eq(debtors.tenantId, tenantId), eq(debtors.phoneE164, data.phoneE164), isNull(debtors.deletedAt))).limit(1);
+          if (!existing) { skippedInvalid++; continue; }
+          debtorId = existing.id;
+        }
       }
       if (data.phoneE164) debtorByPhone.set(data.phoneE164, debtorId);
       const issuedOn = data.date ?? today;

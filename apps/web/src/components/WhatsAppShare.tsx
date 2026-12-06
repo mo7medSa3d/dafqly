@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "@/components/ui/solid-icons";
 import { WhatsappLogo } from "@/components/ui/icons";
 import { useLocale, useTranslations } from "next-intl";
+import { copyTextSafe } from "@/lib/utils";
 import { btnSmall, btnGhost } from "./ui";
 
 interface WhatsAppShareProps {
@@ -42,25 +43,7 @@ export function WhatsAppShareButton({
 
   const handleCopy = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(message);
-        ok = true;
-      }
-    } catch { /* fallback below */ }
-    if (!ok) {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = message;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch { /* ignore */ }
-    }
+    const ok = await copyTextSafe(message);
     if (ok) {
       setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);

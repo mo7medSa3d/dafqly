@@ -41,3 +41,60 @@ export function toSafeLocalePath(raw: string | null | undefined, locale: string)
   if (trimmed === `/${locale}` || trimmed.startsWith(`/${locale}/`)) return trimmed;
   return `/${locale}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`;
 }
+
+export const SUPPORTED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+
+/** Resolve supported image MIME from File.type with extension fallback when browser omits type. */
+export function resolveImageMime(file: File): string | null {
+  const raw = file.type.toLowerCase().trim();
+  const normalized = raw === "image/jpg" ? "image/jpeg" : raw;
+  if (SUPPORTED_IMAGE_MIMES.has(normalized)) return normalized;
+  if (!normalized) {
+    const ext = file.name.split(".").pop()?.toLowerCase();
+    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+    if (ext === "png") return "image/png";
+    if (ext === "webp") return "image/webp";
+    if (ext === "heic") return "image/heic";
+    if (ext === "heif") return "image/heif";
+  }
+  return null;
+}
+
+/** Read a File into a raw base64 payload (stripping the Data URL prefix). */
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Copy text using Clipboard API with a safe textarea fallback for restricted webviews. */
+export async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fallback below */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}

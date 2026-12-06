@@ -267,8 +267,13 @@ export async function commitImport(app: Db, tenantId: string, actor: string, job
     return { jobId, createdDebtors, createdInvoices, undoExpiresAt: undoExpiresAt.toISOString() };
   });
   } catch (err) {
-    const code = (err as { code?: string })?.code ?? (err as { cause?: { code?: string } })?.cause?.code;
+    const pgErr = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+    const code = pgErr?.code ?? pgErr?.cause?.code;
+    const constraint = pgErr?.constraint ?? pgErr?.cause?.constraint;
     if (code === "23505") {
+      if (constraint === "debtors_tenant_phone_unique") {
+        throw new AppError("DUPLICATE_PHONE", "A customer phone number in this import already exists for this tenant", 409);
+      }
       throw new AppError("DUPLICATE_REFERENCE", "An invoice reference in this import already exists for this tenant", 409);
     }
     throw err;

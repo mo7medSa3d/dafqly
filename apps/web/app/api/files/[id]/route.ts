@@ -4,7 +4,7 @@ import { appDb, ownerDb } from "@/server/db";
 import { aiDeps } from "@/server/engine";
 import { getFileBytes } from "@/server/files";
 import { clientIp, rateLimit } from "@/server/rate-limit";
-import { listTenantsForUser } from "@/server/services";
+import { ACTIVE_TENANT_COOKIE, listTenantsForUser, parseCookieValue, pickActiveTenant } from "@/server/services";
 
 export const dynamic = "force-dynamic";
 
@@ -24,21 +24,6 @@ const SAFE_INLINE_MIMES = new Set([
   "image/heif",
   "application/pdf",
 ]);
-
-function cookieValue(cookieHeader: string | null, name: string): string | null {
-  if (!cookieHeader) return null;
-  for (const part of cookieHeader.split(";")) {
-    const [k, ...rest] = part.trim().split("=");
-    if (k === name) {
-      try {
-        return decodeURIComponent(rest.join("="));
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
-}
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
@@ -69,8 +54,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return Response.json(toApiErrorBody(new AppError("FORBIDDEN", "EMAIL_NOT_VERIFIED: verify your email to access files", 403)), { status: 403, headers: NO_STORE });
     }
     const memberships = await listTenantsForUser(ownerDb(), session.user.id);
-    const requestedTenant = req.headers.get("x-tenant-id") ?? cookieValue(req.headers.get("cookie"), "tahseel_tenant");
-    const activeTenant = (requestedTenant ? memberships.find((m) => m.tenantId === requestedTenant) : undefined) ?? memberships[0];
+    const requestedTenant = req.headers.get("x-tenant-id") ?? parseCookieValue(req.headers.get("cookie"), ACTIVE_TENANT_COOKIE);
+    const activeTenant = pickActiveTenant(memberships, requestedTenant);
     if (!activeTenant) {
       return Response.json(toApiErrorBody(new AppError("FORBIDDEN", "No active workspace", 403)), { status: 403, headers: NO_STORE });
     }

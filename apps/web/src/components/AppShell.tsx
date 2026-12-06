@@ -57,6 +57,9 @@ export function AppShell({
   testId,
   demoMode,
   digits = "latin",
+  role = "owner",
+  activeTenantId,
+  tenants,
   children,
 }: {
   locale: string;
@@ -64,6 +67,9 @@ export function AppShell({
   currency?: string;
   testId?: string;
   digits?: "latin" | "eastern";
+  role?: "owner" | "staff";
+  activeTenantId?: string;
+  tenants?: { tenantId: string; businessName: string; role: "owner" | "staff" }[];
   demoMode?: import("@/server/env").RuntimeModeFlags;
   children: React.ReactNode;
 }) {
@@ -342,7 +348,8 @@ export function AppShell({
             {/* Vercel-Style Flat Navigation */}
             <nav aria-label="primary" className="no-scrollbar flex flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-4">
               {NAV_GROUPS.map((group) => {
-                const groupItems = ITEMS.filter((item) => item.group === group.id);
+                const groupItems = ITEMS.filter((item) => item.group === group.id && (role === "owner" || item.href !== "billing"));
+                if (groupItems.length === 0) return null;
                 return (
                   <div key={group.id} className={cn("flex flex-col gap-0.5", collapsed && "lg:border-t lg:border-border lg:pt-3 lg:first:border-t-0 lg:first:pt-0")}>
                     <div
@@ -408,10 +415,33 @@ export function AppShell({
               <div className={cn("flex items-center gap-2.5 rounded-md px-2 py-1.5", collapsed && "lg:justify-center lg:px-0")}>
                 <InitialAvatar name={businessName} size={30} />
                 <div className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : "block"}`}>
-                  <p className="truncate text-xs font-semibold leading-tight text-foreground">{businessName}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {isEn ? "Workspace" : "مساحة العمل"}
-                  </p>
+                  {tenants && tenants.length > 1 ? (
+                    <select
+                      aria-label={isEn ? "Switch workspace" : "تبديل مساحة العمل"}
+                      value={activeTenantId ?? tenants[0]?.tenantId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        document.cookie = `tahseel_tenant=${encodeURIComponent(nextId)}; path=/; max-age=31536000; samesite=lax`;
+                        window.location.reload();
+                      }}
+                      className="w-full truncate rounded border border-border bg-surface px-1.5 py-0.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                    >
+                      {tenants.map((t) => (
+                        <option key={t.tenantId} value={t.tenantId}>{t.businessName}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="truncate text-xs font-semibold leading-tight text-foreground">{businessName}</p>
+                  )}
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>{role === "staff" ? (isEn ? "Staff" : "موظف") : (isEn ? "Workspace" : "مساحة العمل")}</span>
+                    <Link
+                      href={`/${locale}/onboarding?new=1`}
+                      className="font-medium text-primary hover:underline"
+                    >
+                      {isEn ? "+ New" : "+ جديد"}
+                    </Link>
+                  </div>
                 </div>
               </div>
 

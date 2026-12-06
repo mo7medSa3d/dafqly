@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { AppError, toApiErrorBody } from "@tahseel/core";
 import { auth, emailVerificationEnabled } from "@/server/auth";
 import { appDb, ownerDb } from "@/server/db";
-import { listTenantsForUser, todayInTimezone } from "@/server/services";
+import { ACTIVE_TENANT_COOKIE, listTenantsForUser, parseCookieValue, pickActiveTenant, todayInTimezone } from "@/server/services";
 import { askWorkspaceCopilot, copilotQueryInput, type CopilotStreamEvent } from "@/server/intelligence";
 import { withAiTenantContext } from "@/server/ai-budget";
 import { rateLimit } from "@/server/rate-limit";
@@ -66,7 +66,8 @@ export async function POST(request: Request): Promise<Response> {
     parsedData = parsed.data;
 
     const mine = await listTenantsForUser(ownerDb(), userId);
-    const firstTenant = mine[0];
+    const requestedTenant = request.headers.get("x-tenant-id") ?? parseCookieValue(request.headers.get("cookie"), ACTIVE_TENANT_COOKIE);
+    const firstTenant = pickActiveTenant(mine, requestedTenant);
     if (!firstTenant) {
       return NextResponse.json({ error: "NO_TENANT" }, { status: 403, headers: NO_STORE });
     }

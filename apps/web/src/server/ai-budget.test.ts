@@ -60,7 +60,9 @@ describe("global AI USD metering", () => {
     expect(providerDefinitelyRejected(new TypeError("fetch failed"))).toBe(false);
   });
 
-  it("uses a deliberately conservative fallback for unknown model ids", () => {
+  it("uses a deliberately conservative fallback for unknown model ids and zero for :free models", () => {
     expect(estimateAiCostUsdMicros("unlisted-model", 1_000_000, 1_000_000)).toBe(50_000_000n);
+    expect(estimateAiCostUsdMicros("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", 1_000_000, 1_000_000)).toBe(0n);
+    expect(estimateAiCostUsdMicros("gemini-3.1-flash-lite", 1_000_000, 1_000_000)).toBe(1_750_000n);
   });
 });

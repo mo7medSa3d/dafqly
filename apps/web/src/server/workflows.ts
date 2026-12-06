@@ -196,7 +196,7 @@ export async function createMerchantPromise(
   const input = createPromiseInput.parse(raw);
   return withTenant(app, tenantId, async (tx) => {
     const [debtor] = await tx.select({ id: debtors.id }).from(debtors)
-      .where(and(eq(debtors.id, input.debtorId), isNull(debtors.deletedAt)));
+      .where(and(eq(debtors.id, input.debtorId), isNull(debtors.deletedAt))).for("update");
     if (!debtor) throw new AppError("NOT_FOUND", "Customer not found", 404);
     const promisedDate = new Date(`${input.promisedOn}T00:00:00.000Z`);
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(input.promisedOn)
@@ -210,7 +210,7 @@ export async function createMerchantPromise(
     let availableBalance = 0n;
     if (input.invoiceId) {
       const [invoice] = await tx.select().from(invoices)
-        .where(and(eq(invoices.id, input.invoiceId), eq(invoices.debtorId, input.debtorId)));
+        .where(and(eq(invoices.id, input.invoiceId), eq(invoices.debtorId, input.debtorId))).for("update");
       if (!invoice) throw new AppError("INVOICE_CUSTOMER_MISMATCH", "Invoice does not belong to this customer", 400);
       if (!["open", "partially_paid"].includes(invoice.status)) {
         throw new AppError("INVOICE_NOT_COLLECTIBLE", "Invoice is not collectible", 400);

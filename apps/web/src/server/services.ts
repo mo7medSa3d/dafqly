@@ -70,6 +70,34 @@ export type CreateTenantInput = z.infer<typeof createTenantInput>;
  * context exists. The query is filtered strictly by the verified session's
  * user id and returns ids/roles only — no tenant business data.
  */
+export const ACTIVE_TENANT_COOKIE = "tahseel_tenant";
+
+export function parseCookieValue(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export function pickActiveTenant<T extends { tenantId: string }>(
+  memberships: readonly T[],
+  requestedTenantId: string | null | undefined,
+): T | undefined {
+  if (requestedTenantId) {
+    const match = memberships.find((m) => m.tenantId === requestedTenantId);
+    if (match) return match;
+  }
+  return memberships[0];
+}
+
 export async function listTenantsForUser(owner: Db, userId: string) {
   // M1: deterministic order — every caller takes mine[0], so the oldest
   // membership must always resolve first, not an arbitrary row.

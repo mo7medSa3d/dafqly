@@ -1,5 +1,5 @@
 "use client";
-import { cn, todayIso as localTodayIso } from "@/lib/utils";
+import { cn, fileToBase64, todayIso as localTodayIso } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
@@ -29,16 +29,8 @@ const NEXT: Record<string, { to: string; label: string }[]> = {
   deposited: [{ to: "cleared", label: "clear" }, { to: "bounced", label: "bounce" }, { to: "returned", label: "return" }],
 };
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
-export function ChequesClient() {
+export function ChequesClient({ role = "owner" }: { role?: "owner" | "staff" } = {}) {
+  const isOwner = role === "owner";
   const t = useTranslations("cheques");
   const locale = useLocale();
   const isAr = locale === "ar";
@@ -87,7 +79,7 @@ export function ChequesClient() {
   useEffect(() => {
     if (!form.debtorId) { setInvoices([]); return; }
     void trpc.debtors.get.query({ id: form.debtorId }).then((detail) => {
-      setInvoices((detail.invoices as InvoiceLite[]).map((i) => ({ id: i.id, reference: i.reference, amountMinor: i.amountMinor })));
+      setInvoices((detail.invoices as InvoiceLite[]).map((i) => ({ id: i.id, reference: i.reference, amountMinor: i.amountMinor, currency: i.currency })));
     }).catch(() => {
       setInvoices([]);
     });
@@ -298,7 +290,9 @@ export function ChequesClient() {
                         <span className="text-xs text-text-muted">{t("dueDate")}: <span dir="ltr" className="tabular-nums font-semibold text-text">{c.dueDate}</span></span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {(NEXT[c.status] ?? []).map((n) => (
+                        {(NEXT[c.status] ?? [])
+                          .filter((n) => isOwner || (n.to !== "cleared" && n.to !== "bounced" && n.to !== "returned"))
+                          .map((n) => (
                           <button
                             key={n.to}
                             type="button"

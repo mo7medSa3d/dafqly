@@ -22,6 +22,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const initialBiz = searchParams.get("business") ?? "";
   const initialEmail = searchParams.get("email") ?? "";
   const selectedPlan = searchParams.get("plan") ?? "";
+  const verifyRequired = searchParams.get("verify") === "1";
   const [name, setName] = useState(initialBiz);
   const [email, setEmail] = useState(initialEmail);
 
@@ -71,11 +72,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         ? await signUp.email({ name: name.trim(), email: email.trim(), password })
         : await signIn.email({ email: email.trim(), password });
       if (result.error) {
-        setError(t("failed"));
+        const errCode = (result.error as { code?: string; status?: number; message?: string })?.code ?? "";
+        const errMsg = (result.error as { message?: string })?.message ?? "";
+        if (errCode === "EMAIL_NOT_VERIFIED" || /verify|verif/i.test(errMsg)) {
+          setError(ar ? "يرجى تأكيد بريدك الإلكتروني أولاً عبر رابط التحقق المرسل إليك." : "Please verify your email address first using the link sent to your inbox.");
+        } else {
+          setError(t("failed"));
+        }
         setShake((n) => n + 1);
         return;
       }
-      router.push(`/${locale}/${mode === "signup" ? "onboarding" : "dashboard"}`);
+      const target = mode === "signup"
+        ? `/${locale}/onboarding${selectedPlan ? `?plan=${encodeURIComponent(selectedPlan)}` : ""}`
+        : `/${locale}/dashboard`;
+      router.push(target);
       router.refresh();
     } catch {
       setError(t("failed"));
@@ -155,6 +165,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </div>
 
           <form key={shake} onSubmit={onSubmit} noValidate className={`panel-shadow flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-6 sm:p-7 ${shake ? "shake" : ""}`}>
+            {verifyRequired && !error && (
+              <p role="status" className="rounded-lg border border-status-due-fg/25 bg-status-due-bg px-3.5 py-2.5 text-xs font-medium text-status-due-fg">
+                {ar ? "يرجى تأكيد بريدك الإلكتروني أولاً عبر رابط التحقق المرسل إليك ثم تسجيل الدخول." : "Please verify your email via the link sent to your inbox, then sign in."}
+              </p>
+            )}
             {mode === "signup" && (
               <label className={labelCls}>
                 <span>{t("name")}</span>

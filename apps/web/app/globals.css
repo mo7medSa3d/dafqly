@@ -204,6 +204,7 @@ html.switching-locale *::after {
 .ai-rise { animation: ai-rise .35s var(--ease-spring) both; }
 .ai-step { animation: ai-rise .4s var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 60ms); }
 .ai-menu { transform-origin: bottom left; animation: ai-pop .5s var(--ease-spring) both; }
+[dir="rtl"] .ai-menu { transform-origin: bottom right; }
 .ai-menu-item { animation: ai-rise .45s var(--ease-spring) both; animation-delay: calc(80ms + var(--i, 0) * 55ms); }
 .ai-menu-item:hover { background-image: linear-gradient(110deg, transparent 30%, color-mix(in srgb, currentColor 8%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: ai-sheen 1.2s linear; }
 .ai-dots { display: inline-flex; gap: 3px; }
