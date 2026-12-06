@@ -13,53 +13,102 @@ sends or books anything without a human clicking approve.
 
 ---
 
-## Live demo
+## Demo account
+
+Run the project (see [Run locally](#run-locally)), seed the demo tenant with
+`RESET_RICH_SEED=1 pnpm db:seed:rich`, then open the login page
+(`/ar/login` or `/en/login`). The demo credentials are displayed right on the
+login form in a dedicated box with a one-click **"Sign in with demo account"**
+button — no sign-up needed:
 
 | | |
 | --- | --- |
-| **Demo URL** | https://peripherals-stopping-massachusetts-dates.trycloudflare.com |
 | **Email** | `demo@dafqly.app` |
 | **Password** | `demo1234` |
 
-Open the login page (`/ar/login` or `/en/login`) — the demo credentials are
-shown in a dedicated box with a one-click **"Sign in with demo account"**
-button. No sign-up needed: you land directly on a fully seeded workspace
-(**شركة الدلتا للتجارة والمقاولات**) with 12 customers, 32 invoices, 16
-payments, 6 cheques, 6 promises-to-pay, 3 disputes, reminders, messages, and
-collection tasks. All people, phones, and amounts are synthetic.
+You land directly on a fully seeded workspace (**شركة الدلتا للتجارة
+والمقاولات**) with 12 customers, 32 invoices, 16 payments, 6 cheques,
+6 promises-to-pay, 3 disputes, reminders, messages, and collection tasks —
+all people, phones, and amounts are synthetic. The AI copilot answers over
+this dataset out of the box.
 
 Secondary demo account: `demo@tahseel.test` / `DafqlyDemo2026!`
-(3 customers, 3 invoices). Public customer statement:
-`/s/rich-statement-demo-2026-token-0001`.
-
-> The demo runs behind a Cloudflare Tunnel on the developer's machine, so the
-> URL above is live while that machine is on, and a fresh URL is issued on
-> every tunnel restart. See [`docs/CLOUDFLARE-DEPLOY.md`](docs/CLOUDFLARE-DEPLOY.md)
-> for the quick-tunnel command and the named-tunnel (stable domain) setup.
+(3 customers, 3 invoices).
 
 ## Screenshots
 
-Marketing landing (EN):
+### Marketing site & sign-in
+
+Landing page (EN) — activity feed with reminders, receipt claims, and cheques:
 
 ![Dafqly landing page](docs/screenshots/01-landing-en.png)
 
-Dashboard with the AI copilot open — executive briefing over live ledger data:
+FAQ, call-to-action, and footer:
 
-![Dashboard with AI copilot](docs/screenshots/05-dashboard-ai-en.png)
+![Landing FAQ and CTA](docs/screenshots/02-landing-faq-cta-en.png)
 
-Copilot answering from the workspace (bounced-cheque alert, action queue):
+Sign-in with tenant-isolation notice:
 
-![AI briefing on the dashboard](docs/screenshots/07-dashboard-ai-briefing-en.png)
+![Sign-in page](docs/screenshots/03-login-en.png)
 
-Arabic RTL workspace — aging analysis and top debtors:
+### Dashboard & KPIs
 
-![Arabic dashboard](docs/screenshots/12-dashboard-ar.png)
+Collections overview — outstanding, collected this month, overdue, per-currency
+balances, and collection rate (EN):
 
-Customers (العملاء) in Arabic, with notifications and smart-priority filters:
+![English dashboard overview](docs/screenshots/04-dashboard-en.png)
 
-![Arabic debtors list](docs/screenshots/15-debtors-ar.png)
+Arabic RTL overview (light theme):
 
-More captures live in [`docs/screenshots/`](docs/screenshots/).
+![Arabic dashboard, light theme](docs/screenshots/13-dashboard-ar-light.png)
+
+Arabic analytics — aging buckets, top debtors, reminder performance:
+
+![Arabic dashboard aging analysis](docs/screenshots/14-dashboard-ar-light-aging.png)
+
+Dark-theme Arabic dashboard with the copilot dock:
+
+![Arabic dashboard, dark theme](docs/screenshots/08-dashboard-ar-dark.png)
+
+### AI copilot
+
+Copilot welcome with suggested questions over your ledger:
+
+![AI copilot welcome](docs/screenshots/05-dashboard-ai-en.png)
+
+Copilot tools running live ("Read workspace KPIs"):
+
+![AI copilot running workspace tools](docs/screenshots/06-dashboard-ai-thinking-en.png)
+
+Executive briefing — bounced-cheque alert, action queue, and top priorities
+computed from workspace data:
+
+![AI executive briefing](docs/screenshots/07-dashboard-ai-briefing-en.png)
+
+### Customers, cheques & tasks
+
+Customers (العملاء) — balances, smart-priority scoring, WhatsApp quick actions,
+and reminder controls (dark theme):
+
+![Arabic debtors list, dark theme](docs/screenshots/09-debtors-ar-dark.png)
+
+Customers with notification center (disputes, payment promises) — light theme:
+
+![Arabic debtors list with notifications](docs/screenshots/15-debtors-ar-light.png)
+
+Cheque management (إدارة الشيكات) — postdated cheques, maturity alerts, and
+photo intake:
+
+![Arabic cheques management](docs/screenshots/10-cheques-ar.png)
+
+Tasks & tickets workspace (المهام والتذاكر) — team workload distribution and
+AI-suggested reminders:
+
+![Arabic tasks workspace](docs/screenshots/11-tasks-ar.png)
+
+Arabic aging analysis donut with overdue concentration:
+
+![Arabic aging analysis](docs/screenshots/12-dashboard-ar-aging.png)
 
 ## Features
 
@@ -154,9 +203,6 @@ pnpm test:e2e   # Migrate + demo seed + Playwright suite
 
 ## Deploy
 
-- **Cloudflare (current demo)** — the live demo is exposed through a
-  Cloudflare Tunnel; steps and the named-tunnel upgrade path are in
-  [`docs/CLOUDFLARE-DEPLOY.md`](docs/CLOUDFLARE-DEPLOY.md).
 - **Containers** — `docker build --target web` / `--target worker` against
   managed PostgreSQL 16, Redis 7, and S3-compatible storage. Runbook:
   [`docs/RUNBOOK.md`](docs/RUNBOOK.md), security model: [`docs/SECURITY.md`](docs/SECURITY.md).
